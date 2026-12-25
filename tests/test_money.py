@@ -1,0 +1,206 @@
+"""Meters, caps, alarms, approval gate. No containers."""
+import datetime
+import json
+import threading
+from concurrent.futures import ThreadPoolExecutor
+
+import pytest
+
+from harness import agent as A
+from harness.client import AlarmTripped, Client, InfraFailure
+from harness.grid import batches, expand
+from harness.mock import MockAPI, Worker
+from harness.money import CAPS, PHASE_CAPS, USD, CapReached, Ledger, LedgerError, Meter, cost, deepseek_peak
+from harness.providers import HTTPProvider, NotApproved, parse
+
+
+def policy(greedy=False, out=3000):
+    f = lambda body, meta: ({"content": "x"}, out)
+    class P:
+        def __call__(self, b, m): return f(b, m)
+    P.greedy = greedy
+    return P()
+
+
+def body(n=4000, out=4000):
+    return {"model": "m", "messages": [{"role": "user", "content": "x" * n}], "tools": [], "max_tokens": out}
+
+
+def hammer(cl, agents=32, rounds=200, size=20_000):
+    """32 agents calling at once until money stops them."""
+    stops = []
+    def agent(i):
+        for r in range(rounds):
+            try:
+                cl.call(body(size), {"run": "r", "round": r, "agent": i, "session": f"s{i}"}, size + 500, lambda c, r: None, lambda u: 1)
+            except (CapReached, InfraFailure, AlarmTripped) as e:
+                stops.append(e)
+                return
+    with ThreadPoolExecutor(agents) as ex:
+        list(ex.map(agent, range(agents)))
+    return stops
+
+
+@pytest.mark.parametrize("provider", ["muse", "deepseek"])
+@pytest.mark.parametrize("case", [dict(), dict(cache_rate=0), dict(cache_rate=0, timeout_rate=0.3, reject_rate=0.1)], ids=["cached", "no-cache", "no-cache+timeouts"])
+def test_caps_hold_with_32_agents(tmp_path, provider, case):
+    cap = USD // 4
+    api = MockAPI(provider, policy(greedy=True), delay=0.05, **case)
+    led = Ledger(tmp_path / "l.sqlite", caps={provider: cap}, phase_caps={})
+    cl = Client(provider, api, led, "test", alarms=False, backoff=0.001)
+    stops = hammer(cl)
+    assert any(isinstance(s, CapReached) for s in stops) and api.max_in_flight >= 16
+    assert api.billed <= led.spent(provider) <= cap      # what was really billed never passes the cap
+    assert api.billed > cap * 0.5                        # and the cap is not trivially early
+    assert not led.db.execute("SELECT 1 FROM calls WHERE status='reserved'").fetchone()
+
+
+def test_phase_cap(tmp_path):
+    led = Ledger(tmp_path / "l.sqlite", caps={"muse": USD}, phase_caps={("muse", "pilot"): USD // 50})
+    hammer(Client("muse", MockAPI("muse", policy(True), cache_rate=0), led, "pilot", alarms=False))
+    assert led.spent("muse", "pilot") <= USD // 50
+    led.reserve("other", "muse", "main", "r", 1000, 1000)   # another phase still has money
+
+
+def test_plan_caps():
+    assert CAPS == {"muse": 65 * USD, "deepseek": 15 * USD}
+    assert PHASE_CAPS == {("muse", "pilot"): 7 * USD, ("deepseek", "pilot"): USD}
+
+
+def test_ledger_survives_death_and_is_exclusive(tmp_path):
+    f = tmp_path / "l.sqlite"
+    led = Ledger(f, caps={"muse": USD}, phase_caps={})
+    led.reserve("a", "muse", "t", "r", 1000, 1000)
+    led.reserve("b", "muse", "t", "r", 1000, 1000)
+    led.settle("b", "muse", 900, 800, 10, "m")
+    with pytest.raises(LedgerError):
+        Ledger(f)
+    total = led.spent("muse")
+    led.close()
+    led = Ledger(f, caps={"muse": USD}, phase_caps={})
+    assert led.status("a") == "kept" and led.spent("muse") == total == cost("muse", 1000, 0, 1000) + cost("muse", 900, 800, 10)
+    with pytest.raises(LedgerError):
+        led.settle("b", "muse", 900, 800, 10)      # nothing is counted twice
+    led.settle("a", "muse", 900, 0, 10, late=True)  # reply was saved before the crash
+    with pytest.raises(LedgerError):
+        led.settle("a", "muse", 900, 0, 10, late=True)
+
+
+def test_meter_ignores_cache_luck_and_never_overspends():
+    m = Meter("muse", USD // 100)
+    a = m.charge(1000, 500, 500)
+    assert a["cost"] == 1000 * 70_000 + 500 * 350_000
+    b = m.charge(2500, 100, 100)
+    assert (b["known_input"], b["new_input"]) == (1500, 1000)
+    assert b["cost"] == 1000 * 70_000 + 1500 * 2_000 + 100 * 350_000
+    m.compacted()
+    assert m.prior == 1000
+    out = m.affordable_output(3000)
+    m.charge(3000, out, 0)
+    assert 0 <= m.left() < 350_000
+
+
+def test_alarm_real_cost(tmp_path):
+    led = Ledger(tmp_path / "l.sqlite", caps={"muse": 100 * USD}, phase_caps={})
+    cl = Client("muse", MockAPI("muse", policy(out=10), cache_rate=0), led, "t")
+    stops = []
+    for r in range(80):
+        try:   # meter believes half of what is billed
+            cl.call(body(), {"run": "r", "round": r, "agent": 0, "session": "s"}, 9000, lambda c, r: None,
+                    lambda u: cost("muse", u["prompt"], u["prompt"] // 2, u["output"]))
+        except (AlarmTripped, InfraFailure) as e:
+            stops.append((r, e))
+    assert stops[0][0] == 50 and "times the meter" in str(cl.alarms.tripped("muse"))
+    led.close()
+    led = Ledger(tmp_path / "l.sqlite", caps={"muse": 100 * USD}, phase_caps={})
+    cl = Client("muse", MockAPI("muse", policy()), led, "t")
+    with pytest.raises(AlarmTripped):       # survives a restart
+        cl.call(body(), {"run": "q", "round": 0, "agent": 0, "session": "s"}, 9000, lambda c, r: None, lambda u: 1)
+    cl.alarms.clear("muse", "test")
+    cl.stop.clear()
+    cl.call(body(), {"run": "q", "round": 1, "agent": 0, "session": "s"}, 9000, lambda c, r: None, lambda u: 1)
+
+
+def test_alarm_failed_calls_and_model_change(tmp_path):
+    led = Ledger(tmp_path / "l.sqlite", caps={"muse": 100 * USD}, phase_caps={})
+    cl = Client("muse", MockAPI("muse", policy(out=10), timeout_rate=0.1), led, "t", backoff=0)
+    stops = hammer(cl, agents=4, size=2000)
+    assert any("rejected or failed" in str(s) for s in stops) and led.seq < 80
+    led2 = Ledger(tmp_path / "m.sqlite", caps={"muse": 100 * USD}, phase_caps={})
+    api = MockAPI("muse", policy(out=10))
+    cl = Client("muse", api, led2, "t")
+    call = lambda r: cl.call(body(), {"run": "r", "round": r, "agent": 0, "session": "s"}, 9000, lambda c, r: None, lambda u: 10**9)
+    call(0)
+    api.model = "muse-ember-1.2"
+    call(1)                                  # paid for, so it is kept
+    assert "model changed" in cl.alarms.tripped("muse")
+    with pytest.raises(InfraFailure):
+        call(2)
+
+
+def test_quiet_when_all_is_well(tmp_path):
+    led = Ledger(tmp_path / "l.sqlite", caps={"muse": 100 * USD}, phase_caps={})
+    cl = Client("muse", MockAPI("muse", policy(out=10)), led, "t")
+    for r in range(120):
+        cl.call(body(), {"run": "r", "round": r, "agent": 0, "session": "s"}, 9000, lambda c, r: None, lambda u: cost("muse", u["prompt"], u["prompt"], u["output"]) if r else cost("muse", u["prompt"], 0, u["output"]))
+    assert cl.alarms.tripped("muse") is None
+
+
+def test_no_paid_calls_without_approval(monkeypatch):
+    monkeypatch.setenv("META_API_KEY", "not-a-key")
+    for name in ("muse", "deepseek"):
+        for phase in ("pilot", "main", "test"):
+            with pytest.raises(NotApproved):
+                HTTPProvider(name, phase)
+
+
+def test_deepseek_peak_hours():
+    t = lambda *a: datetime.datetime(*a, tzinfo=datetime.timezone.utc).timestamp()
+    peak = {(28, 0, 50), (28, 1, 0), (28, 3, 59), (28, 6, 0), (28, 9, 59)}      # Monday 2026-12-28
+    off = {(28, 0, 30), (28, 4, 0), (28, 5, 30), (28, 10, 0), (27, 2, 0), (26, 7, 0)}  # incl. weekend
+    assert all(deepseek_peak(t(2026, 12, *x)) for x in peak) and not any(deepseek_peak(t(2026, 12, *x)) for x in off)
+
+
+def test_parse_replies():
+    muse = {"model": "muse-ember-1.1", "choices": [{"message": {"content": "a"}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 10, "completion_tokens": 5, "prompt_tokens_details": {"cached_tokens": 8}, "completion_tokens_details": {"reasoning_tokens": 3}}}
+    assert parse("muse", muse)["usage"] == {"prompt": 10, "cached": 8, "output": 5, "reasoning": 3}
+    ds = {**muse, "usage": {"prompt_tokens": 10, "completion_tokens": 5, "prompt_cache_hit_tokens": 7, "prompt_cache_miss_tokens": 3}}
+    assert parse("deepseek", ds)["usage"]["cached"] == 7
+
+
+def test_prompt_is_the_same_for_everyone():
+    cfg = dict(provider="muse", budget=USD // 100, board=True, team=1)
+    strip = lambda a: a["messages"][0]["content"].replace(a["session"], "S")
+    one = strip(A.new_agent("r", 0, cfg))
+    many = strip(A.new_agent("q", 17, {**cfg, "team": 32}))
+    assert one.replace("Team size: 1.", "") == many.replace("Team size: 32.", "")
+    assert A.new_agent("r", 0, cfg)["messages"][0]["content"].startswith("Session ")
+    ids = {A.new_agent("r", i, cfg)["session"] for i in range(32)} | {A.new_agent("q", i, cfg)["session"] for i in range(32)}
+    assert len(ids) == 64
+    for word in ("faster", "coordinat", "duplicate", "better together", "scale"):
+        assert word not in one.lower()
+
+
+def test_grid_matches_plan():
+    n = {b: len(expand(b, "main")) for b in ("C", "B", "A1", "A2", "NC", "D", "DC")}
+    assert n == {"C": 348, "B": 104, "A1": 32, "A2": 32, "NC": 32, "D": 48, "DC": 170}
+    allowance = lambda b: sum(s["budget"] * s["N"] for s in expand(b, "main")) / USD
+    # the plan's cost column assumes that every agent spends its whole allowance
+    assert {b: round(allowance(b), 2) for b in n} == {"C": 19.28, "B": 8.0, "A1": 5.44, "A2": 5.44, "NC": 5.44, "D": 3.2, "DC": 8.68}
+    c8 = {s["seed"]: s for s in expand("C", "main") if s["team_N"] == 8}
+    for s in expand("B", "main"):
+        assert s["M"] == 8 * 64 and (s["seed"] not in c8 or c8[s["seed"]]["M"] == s["M"])
+    main = {s["seed"] for b in n for s in expand(b, "main")}
+    assert not main & {s["seed"] for b in n for s in expand(b, "pilot")}
+
+
+def test_batches_are_balanced():
+    specs = [s for b in ("C", "B", "A1", "A2", "NC", "D") for s in expand(b, "main")]
+    bs = batches(specs, 5)
+    assert sorted(s["id"] for b in bs for s in b) == sorted(s["id"] for s in specs)
+    for cell in {(s["block"], s["level"], s["team_N"]) for s in specs}:
+        k = [sum((s["block"], s["level"], s["team_N"]) == cell for s in b) for b in bs]
+        assert max(k) - min(k) <= 1 and min(k) >= 1, cell
+    money = [sum(s["budget"] * s["N"] for s in b) for b in bs]
+    assert max(money) < 1.25 * min(money)

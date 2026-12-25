@@ -1,0 +1,20 @@
+{
+ "block": "A2",
+ "provider": "muse",
+ "levels": [
+  "loose",
+  "linked"
+ ],
+ "project": "N",
+ "style": "sessions",
+ "cells": [
+  {
+   "N": 8,
+   "runs": 10
+  },
+  {
+   "N": 32,
+   "runs": 6
+  }
+ ]
+}

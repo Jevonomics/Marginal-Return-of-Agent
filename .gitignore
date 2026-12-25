@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.env
+*.key
+._*
+.DS_Store
+results/raw/
+results/*.sqlite*
+results/*.lock
+results/scratch/

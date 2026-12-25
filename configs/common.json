@@ -1,0 +1,25 @@
+{
+ "_note": "b, m, reasoning and limits are placeholders until the pilot freezes them (Phase 3 step 2).",
+ "b_usd": {
+  "muse": 0.01,
+  "deepseek": 0.01
+ },
+ "m": {
+  "loose": 64,
+  "linked": 64
+ },
+ "params": {
+  "muse": {
+   "reasoning_effort": "minimal"
+  },
+  "deepseek": {
+   "thinking": {
+    "type": "disabled"
+   }
+  }
+ },
+ "max_output": 6000,
+ "min_output": 800,
+ "compact_at": 40000,
+ "max_rounds": 6000
+}

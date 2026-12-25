@@ -1,0 +1,20 @@
+{
+ "block": "D",
+ "provider": "muse",
+ "levels": [
+  "loose",
+  "linked"
+ ],
+ "project": "N",
+ "allowance": 2,
+ "cells": [
+  {
+   "N": 1,
+   "runs": 16
+  },
+  {
+   "N": 8,
+   "runs": 8
+  }
+ ]
+}

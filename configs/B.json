@@ -1,0 +1,32 @@
+{
+ "block": "B",
+ "provider": "muse",
+ "levels": [
+  "loose",
+  "linked"
+ ],
+ "project": 8,
+ "cells": [
+  {
+   "N": 1,
+   "runs": 16
+  },
+  {
+   "N": 2,
+   "runs": 12
+  },
+  {
+   "N": 4,
+   "runs": 10
+  },
+  {
+   "N": 16,
+   "runs": 8
+  },
+  {
+   "N": 32,
+   "runs": 6
+  }
+ ],
+ "_note": "N = 8 is taken from block C"
+}

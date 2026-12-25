@@ -1,0 +1,35 @@
+{
+ "block": "DC",
+ "provider": "deepseek",
+ "levels": [
+  "loose",
+  "linked"
+ ],
+ "project": "N",
+ "cells": [
+  {
+   "N": 1,
+   "runs": 30
+  },
+  {
+   "N": 2,
+   "runs": 20
+  },
+  {
+   "N": 4,
+   "runs": 15
+  },
+  {
+   "N": 8,
+   "runs": 10
+  },
+  {
+   "N": 16,
+   "runs": 6
+  },
+  {
+   "N": 32,
+   "runs": 4
+  }
+ ]
+}

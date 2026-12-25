@@ -1,0 +1,20 @@
+{
+ "block": "A1",
+ "provider": "muse",
+ "levels": [
+  "loose",
+  "linked"
+ ],
+ "project": "N",
+ "style": "one agent",
+ "cells": [
+  {
+   "N": 8,
+   "runs": 10
+  },
+  {
+   "N": 32,
+   "runs": 6
+  }
+ ]
+}

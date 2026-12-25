@@ -1,0 +1,35 @@
+{
+ "block": "C",
+ "provider": "muse",
+ "levels": [
+  "loose",
+  "linked"
+ ],
+ "project": "N",
+ "cells": [
+  {
+   "N": 1,
+   "runs": 60
+  },
+  {
+   "N": 2,
+   "runs": 40
+  },
+  {
+   "N": 4,
+   "runs": 30
+  },
+  {
+   "N": 8,
+   "runs": 20
+  },
+  {
+   "N": 16,
+   "runs": 14
+  },
+  {
+   "N": 32,
+   "runs": 10
+  }
+ ]
+}

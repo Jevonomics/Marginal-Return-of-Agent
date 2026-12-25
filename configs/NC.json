@@ -1,0 +1,20 @@
+{
+ "block": "NC",
+ "provider": "muse",
+ "levels": [
+  "loose",
+  "linked"
+ ],
+ "project": "N",
+ "style": "no communication",
+ "cells": [
+  {
+   "N": 8,
+   "runs": 10
+  },
+  {
+   "N": 32,
+   "runs": 6
+  }
+ ]
+}
