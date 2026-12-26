@@ -23,6 +23,8 @@ def make_spec(block, provider, level, n, seed, com, phase, project="N", style="t
     M = m * (n if project == "N" else project)
     agents = 1 if style == "one agent" else n
     shared = {"params": com["params"][provider], **{k: com[k] for k in ("max_output", "min_output", "compact_at", "max_rounds")}}
+    if com.get("pool"):
+        shared["pool"] = com["pool"]    # "path#hash"
     from . import agent
     # tuning in the pilot changes this short hash, so runs with different settings never share a name
     h = hashlib.sha256(json.dumps([shared, b, m, agent.PROMPT, agent.TOOLS]).encode()).hexdigest()[:6]

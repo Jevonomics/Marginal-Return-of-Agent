@@ -10,3 +10,5 @@ results/raw/
 results/*.sqlite*
 results/*.lock
 results/scratch/
+# function pools hold the reference solutions; publish them after the experiment
+tasks/pools/

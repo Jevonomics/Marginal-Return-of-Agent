@@ -73,3 +73,11 @@ Cannot be checked without a paid call: whether the real APIs accept our requests
 ## Environment
 
 Containers run in Colima (installed with Homebrew, together with the Docker command line; VM: 4 CPUs, 3 GB). Start with `colima start`, stop with `colima stop`.
+
+## Phase 3: pilot log
+
+**2026-12-25, task found unusable and changed.** The first solo runs translated the whole specification with one small program (512 of 512 functions, loose and linked, with about 40% of the allowance unspent), because all functions shared about 62 template sentences. Functions now come from a pool in which a model has rewritten each one as free prose, kept only if a second call could implement it from the page alone (151 of 160 kept, $0.074; `tasks/pool.py`). The shortcut has not appeared since.
+
+**Lost replies.** Most runs that produced nothing had hit the reply limit: Meta returns no tool calls when a reply is cut off, so everything in it was lost. Agents are now told the limit and the longest reply they can afford. The earlier prose runs (tags `pool-` and `pool2-`) were made without this and must not be used to judge the task.
+
+**Still open:** whether a solo agent's output is independent of project size. Trial results so far are inconclusive (26 of 32 against 14.5 of 112; after a prompt change 5 of 48 against 17 of 112), and distorted by the lost replies.

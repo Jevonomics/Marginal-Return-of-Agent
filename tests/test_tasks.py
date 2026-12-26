@@ -165,3 +165,21 @@ def test_no_comm_projects():
     vis = render(p, only={"m003", "m004"})
     assert set(vis) == {"INDEX.md", "spec/m003.md", "spec/m004.md"} and "m005" not in vis["INDEX.md"]
     assert UNIT == 16
+
+
+def test_pool_projects():
+    """Prose from a pool: every function once per project, same answers scheme, changed pools are refused."""
+    from tasks.pool import candidates, load_pool, save_pool
+    from pathlib import Path
+    items = candidates(6, 1)
+    for i, e in enumerate(items):
+        e["prose"] = f"PROSE-{i}-"
+    for level in LEVELS:
+        p = generate(3, 64, level, items)
+        text = "\n".join(p.visible.values())
+        assert len({f.recipe["prose"] for f in p.fns.values()}) == 64
+        assert sum(e["prose"] in text for e in items) == 64
+        assert not any(s in text for e in items for s, _ in e["steps"])      # no template sentence is left
+        assert score(p, make_tar(refs(p)))["Y"] == 64
+    with pytest.raises(ValueError):
+        generate(3, 96, "loose", items)          # needs 20% spare

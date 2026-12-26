@@ -18,6 +18,7 @@ from .templates import DATA_TYPES, TYPES, fill
 
 UNIT = 16            # M must be a multiple of this; every unit has the same mix
 MODULE_SIZE = 8
+SLACK = 1.2          # a pool must be this much larger than a project drawn from it
 N_HIDDEN, N_EXAMPLES, N_STEPS = 8, 2, 2
 CONSUMERS_PER_PRODUCER = 3
 LEVELS = ("loose", "linked")
@@ -33,6 +34,7 @@ class Fn:
     source: str = ""              # reference solution (hidden)
     producer: str | None = None   # for consumers: name of the producer
     n_steps: int = 0
+    recipe: dict | None = None    # hidden
     examples: list = field(default_factory=list)
     tests: list = field(default_factory=list)      # hidden: [(args, expected)]
 
@@ -76,16 +78,33 @@ def _ref(fn, prod, args):
     return out[0] if fn.kind == "producer" else out
 
 
-def _build(fn, rng, prod=None):
-    """Draw blocks and tests until leaving out any step shows and answers are not trivial."""
+class NoFit(RuntimeError):
+    pass
+
+
+def draw_recipe(typ, rng):
+    t = TYPES[typ]
+    return {"type": typ, "steps": [fill(b, rng) for b in rng.sample(t["steps"], N_STEPS)], "finish": fill(rng.choice(t["finish"]), rng),
+            "k": rng.randint(1, 4), "prose": None}
+
+
+def _build(fn, rng, prod=None, items=None):
+    """Draw a recipe and tests until leaving out any step shows and answers are not trivial.
+
+    items: pool entries of this type and role that the project has not used yet."""
     t = TYPES[fn.type]
     own_k = fn.kind in ("producer", "first")     # these take only `data`; their k is fixed in the text
     size = "len(data.split())" if fn.type == "text" else "len(data)"
     scalar = t["scalar"][1]
-    for _ in range(400):
-        steps = [fill(b, rng) for b in rng.sample(t["steps"], N_STEPS)]
-        ftext, fcode = fill(rng.choice(t["finish"]), rng)
-        k, c1 = rng.randint(1, 4), rng.randint(2, 9)
+    for attempt in range(400 if items is None else 5 * len(items)):
+        if items is None:
+            recipe = draw_recipe(fn.type, rng)
+        else:
+            if attempt and attempt % 5 == 0:
+                items.insert(0, items.pop())    # does not suit this producer: put it back, try another
+            recipe = items[-1]
+        steps, (ftext, fcode), k = recipe["steps"], recipe["finish"], recipe["k"]
+        c1 = rng.randint(2, 9)
 
         def make(steps):
             body = [l for _, code in steps for l in code]
@@ -119,13 +138,16 @@ def _build(fn, rng, prod=None):
                 continue
         except Exception:
             continue
+        fn.recipe = recipe
         fn.examples, fn.tests, fn.n_steps = cases[:N_EXAMPLES], hidden, len(steps)
-        fn.text = _page_text(fn, t, steps, ftext + (f" Here k is {k}." if own_k else ""), c1, prod)
+        fn.text = _page_text(fn, t, steps, ftext + (f" Here k is {k}." if own_k else ""), c1, prod, recipe["prose"])
+        if items is not None:
+            items.pop()
         return fn
-    raise RuntimeError(f"no valid function found for {fn.kind}/{fn.type}")
+    raise NoFit(f"no valid function found for {fn.kind}/{fn.type}")
 
 
-def _page_text(fn, t, steps, ftext, c1, prod):
+def _page_text(fn, t, steps, ftext, c1, prod, prose=None):
     args = {"producer": "(data)", "first": "(data)", "consumer": "(handover, k)", "second": "(data, k)"}[fn.kind]
     things = "words" if fn.type == "text" else "items"
     out = [f"## {fn.name}{args}", f"File: {fn.path}", ""]
@@ -134,11 +156,12 @@ def _page_text(fn, t, steps, ftext, c1, prod):
                 "k is an integer, at least 1.", "Start from the final list in the handover.", ""]
     else:
         out += [t["arg"] + (" k is an integer, at least 1." if fn.kind == "second" else ""), ""]
-    out += [f"{i}. {s}" for i, s in enumerate([s for s, _ in steps] + [ftext], 1)]
+    out += [prose] if prose else [f"{i}. {s}" for i, s in enumerate([s for s, _ in steps] + [ftext], 1)]
+    final = "the list as it stands after all changes, just before the answer is worked out" if prose else f"the final list as it is after step {len(steps)}"
     size, extra = f"the number of {things} in the original input", t["scalar"][0]
     if fn.kind == "producer":
         out += ["", "Return a pair (answer, handover). The handover is one value of your choice that other functions receive. It must carry: "
-                f"the final list as it is after step {len(steps)}; {size}; and {extra}. Its format is not specified."]
+                f"{final}; {size}; and {extra}. Its format is not specified."]
     elif fn.kind == "first":
         out += ["", f"Return the list [answer, size, extra], where size is {size} and extra is {extra}."]
     else:
@@ -189,7 +212,9 @@ def _place(units, n_modules, rng):
     return out
 
 
-def generate(seed, M, level):
+def generate(seed, M, level, pool=None):
+    """pool: entries from tasks/pool.py. Without it, functions are described in template sentences,
+    which a capable agent can translate by program: use that for free tests only."""
     if level not in LEVELS:
         raise ValueError(level)
     if M <= 0 or M % UNIT:
@@ -202,15 +227,28 @@ def generate(seed, M, level):
     rng.shuffle(gtype)
     names = {"p": "producer", "c": "consumer"} if level == "linked" else {"p": "first", "c": "second"}
     fns = [mk(i, names[r], gtype[g]) for i, (r, g) in enumerate(slots)]
-    prods = {}
-    for f, (r, g) in zip(fns, slots):
-        if r == "p":
-            prods[g] = _build(f, rng)
-    for f, (r, g) in zip(fns, slots):
-        if r == "c":
-            if level == "linked":
-                f.producer = prods[g].name
-            _build(f, rng, prods[g])
+    for redraw in range(10):     # rarely, the last consumers left do not suit their producers
+        try:
+            left = None
+            if pool:
+                left = {}
+                for e in rng.sample(pool, len(pool)):
+                    left.setdefault((e["role"], e["type"]), []).append(e)
+                if any(len(left.get((r, t), [])) < SLACK * units * (1 if r == "p" else 3) for r in "pc" for t in DATA_TYPES):
+                    raise ValueError("the pool is too small for this project")
+            prods = {}
+            for f, (r, g) in zip(fns, slots):
+                if r == "p":
+                    prods[g] = _build(f, rng, items=left and left[r, f.type])
+            for f, (r, g) in zip(fns, slots):
+                if r == "c":
+                    if level == "linked":
+                        f.producer = prods[g].name
+                    _build(f, rng, prods[g], left and left[r, f.type])
+            break
+        except NoFit:
+            if redraw == 9 or not pool:
+                raise
     p = Project(seed, M, level, {f.name: f for f in fns}, {})
     p.visible = render(p)
     return p

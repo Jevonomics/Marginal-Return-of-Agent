@@ -24,6 +24,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from tasks.generate import MODULE_SIZE, generate, render
+from tasks.pool import load_pool
 from tasks.score import score
 
 from . import agent as A
@@ -127,7 +128,7 @@ class Run:
                 raise ValueError(f"{self.s['id']}: code has changed since this run started")
         else:
             write_atomic(meta, json.dumps({"spec": self.s, "version": code_version(), "t": time.time()}, indent=1).encode())
-        self.project = generate(self.s["seed"], self.s["M"], self.s["level"])
+        self.project = generate(self.s["seed"], self.s["M"], self.s["level"], load_pool(self.s.get("pool")))
         final = self.dir / "final.tar.gz"
         if not final.exists():
             self._work(final)
@@ -263,7 +264,7 @@ class Run:
             c = A.category(name, args or {})
             a["pending"][c] = a["pending"].get(c, 0) + len(text)
         left = max(0, a["meter"]["budget"] - a["meter"]["spent"]) * 100 // a["meter"]["budget"]
-        status = f"\n[allowance left: {left}%"
+        status = f"\n[allowance left: {left}%; longest possible reply: {A.longest_reply(a, self.cfg, ''.join(results))} tokens"
         if self.s["comm"]:
             status += f"; unread posts: {len(self.st['board']) - a['board_seen']}"
         for n, ((cid, _, _), text) in enumerate(zip(calls, results)):

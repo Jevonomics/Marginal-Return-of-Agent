@@ -178,7 +178,7 @@ def test_parse_replies():
 
 
 def test_prompt_is_the_same_for_everyone():
-    cfg = dict(provider="muse", budget=USD // 100, board=True, team=1)
+    cfg = dict(provider="muse", budget=USD // 100, board=True, team=1, max_output=6000)
     strip = lambda a: a["messages"][0]["content"].replace(a["session"], "S")
     one = strip(A.new_agent("r", 0, cfg))
     many = strip(A.new_agent("q", 17, {**cfg, "team": 32}))

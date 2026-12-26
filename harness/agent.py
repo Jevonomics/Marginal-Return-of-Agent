@@ -24,13 +24,15 @@ How the work is judged
 
 Working
 - Act through the tools. You can make several tool calls in one reply.
+- One reply can be at most {limit} tokens long, and shorter when little allowance is left. A longer reply is cut off, and all tool calls in it are lost. Write a few files per reply.
 - You have a limited allowance. Everything you read and write uses it up, and the amount left is shown after each step. The project may be larger than the allowance covers. Keep working until the allowance is used up or nothing is left to do.
+- Work in small parts: read the specification of a few functions, write their files, then go on to the next. Only files that have been written count. Anything unfinished when the allowance runs out is lost.
 - The specification cannot be changed. The folder scratch/ is free for your own use."""
 
 SHARED = "- All members work in the same project folder and share one message board. Everyone can read every file and every post.\n"
 ALONE = "- You have your own project folder.\n"
 CONTINUE = "You stopped without using a tool. If there is work left, continue. If nothing is left to do, reply without using a tool."
-CUT_OFF = "Your reply was cut off at the length limit before it was complete."
+CUT_OFF = "Your reply was cut off at the length limit. Any tool calls in it were lost and have not been carried out. Use shorter replies."
 COMPACT = ("Your conversation is getting long and will now be replaced by your own notes. Write the notes you need to continue: "
            "what is finished, what you are working on, what you still plan to do, and any agreements to respect. Do not use tools in this reply.")
 NOTES = "Your notes from earlier in this session:\n\n"
@@ -54,7 +56,7 @@ TOOLS = [
 
 def new_agent(run_id, i, cfg):
     session = hashlib.sha256(f"{run_id}:{i}".encode()).hexdigest()[:16]
-    prompt = PROMPT.format(session=session, team=cfg["team"], sharing=SHARED if cfg["board"] else ALONE)
+    prompt = PROMPT.format(session=session, team=cfg["team"], sharing=SHARED if cfg["board"] else ALONE, limit=cfg["max_output"])
     return {"i": i, "session": session, "messages": [{"role": "system", "content": prompt}, {"role": "user", "content": "Start working."}],
             "logged": 0, "meter": Meter(cfg["provider"], cfg["budget"]).state(), "board_seen": 0, "nudged": False,
             "done": None, "compacting": False, "compact_tries": 0, "last_prompt": 0, "tokens_per_byte": TOKENS_PER_BYTE, "filtered": 0, "calls": 0, "compactions": 0, "cut_off": 0,
@@ -91,6 +93,13 @@ def next_body(a, cfg, model):
         return None
     b = {"model": model, "messages": a["messages"], "tools": tools_for(cfg), "max_tokens": out, **cfg["params"]}
     return b      # no tool_choice: Meta accepts only "auto"
+
+
+def longest_reply(a, cfg, new_text):
+    """Output tokens the agent can still afford after paying for the text it is about to read (rounded down)."""
+    m = Meter(**a["meter"])
+    out = m.affordable_output(m.prior + int(len(new_text.encode()) * a["tokens_per_byte"] * MARGIN))
+    return min(cfg["max_output"], out // 100 * 100)
 
 
 def category(name, args):

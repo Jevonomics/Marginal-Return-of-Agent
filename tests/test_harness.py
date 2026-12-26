@@ -222,3 +222,20 @@ def test_pilot_and_main_never_mix(tmp_path):
     part = expand("NC", "pilot", ns=[1, 8], levels=["loose"], runs=3)
     assert [s["team_N"] for s in part] == [1, 1, 1, 8, 8, 8] and len(expand("R", "main", tag="start")) == 8
     assert make_spec("C", "muse", "loose", 1, 1, SMALL, "pilot")["id"] != make_spec("C", "muse", "loose", 1, 1, {**SMALL, "min_output": 700}, "pilot")["id"]
+
+
+def test_agents_are_told_about_the_reply_limit(tmp_path):
+    from harness.agent import CUT_OFF
+    from harness.mock import tc
+    seen = []
+    class P:
+        greedy = False
+        def __call__(self, body, meta):
+            seen.append(json.loads(json.dumps(body)))
+            return {"content": "", "tool_calls": [tc(1, "read_file", path="spec/m000.md")]}, 900
+    sp = [spec()]
+    res, err, *_ = go(tmp_path, sp, MockAPI("muse", P()))
+    assert not err and "at most 6000 tokens" in seen[0]["messages"][0]["content"] and "lost" in CUT_OFF
+    for body in seen[1:]:       # what the agent was told is what it really gets (never less than 85% of it)
+        told = int(body["messages"][-1]["content"].split("longest possible reply: ")[1].split(" ")[0])
+        assert told * 0.85 <= body["max_tokens"] <= told + 100 or body["max_tokens"] == 6000 == told
