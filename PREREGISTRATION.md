@@ -70,10 +70,10 @@ With the pilot's noise, a 30% gain from dice would be detected almost always and
 
 | Output with 32 agents | Owner | Claude |
 |---|---|---|
-| Dice over as they are | not given | 1.25 |
-| King over dice | not given | 1.05 |
+| Dice over as they are | 1.40 (added later) | 1.25 |
+| King over dice | 0.80 (added later) | 1.05 |
 
-Claude's were made after seeing the pilot of the current team, but before any dice or king run. If the owner adds predictions later, they will carry their own date and say what was known by then.
+Claude's were made after seeing the pilot of the current team, but before any dice or king run. The owner's were added on 2026-12-26, after the tag `preregistration`, with 4 of 60 main runs finished. By then the owner had been told that the fault check passed and how those teams behaved, but no scores; nobody had looked at main results by team type.
 
 ## Exclusions
 
@@ -85,3 +85,7 @@ Only infrastructure failures, decided without looking at the score, and rerun wi
 - The king's success depends partly on how its instructions are written.
 - Agents act in simultaneous rounds and cannot see claims made in the same round. This makes collisions more likely than in teams that act one at a time.
 - That AI copies make similar choices is known (NOTES.md). What is tested here is its cost to a working team, and the cure.
+
+## Deviations and interruptions
+
+- **2026-12-26, cost alarm.** Batch 1 paused after 29 minutes, with 4 runs finished: real cost was 1.30 times the meter over 50 calls. Cause: slightly smaller cache discounts than the meter assumes, about $0.003 in that window; prices were unchanged and the overall ratio was 1.11. Agents' budgets are not affected. The owner allowed this one alarm to be cleared and cleared again while the ratio over the last 500 calls stays below 1.2 (`scripts_main/run_batches.py`). The experiment's code is unchanged, and paused runs continue from their last completed round.
