@@ -71,7 +71,7 @@ def test_phase_cap(tmp_path):
 
 def test_plan_caps():
     assert CAPS == {"muse": 65 * USD, "deepseek": 15 * USD}
-    assert PHASE_CAPS == {("muse", "pilot"): 7 * USD, ("deepseek", "pilot"): USD}
+    assert PHASE_CAPS == {("muse", "pilot"): 9 * USD, ("deepseek", "pilot"): USD}
 
 
 def test_ledger_survives_death_and_is_exclusive(tmp_path):

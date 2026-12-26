@@ -271,3 +271,8 @@ post/       draft and figures
 2. Alarm 3 is funded: four projects per level, repeated at the start, middle and end (`configs/R.json`, $0.24).
 3. Gate 1 also requires a solo agent to complete at most 40% of its project on average, and a log spread between solo runs of at most 0.6.
 4. Agents act in simultaneous rounds, and the prompt states the team size (NOTES.md, decisions 3 and 4).
+
+**During the pilot, 2026-12-25.**
+
+5. Functions are described in free prose from a pool written by Muse Ember and checked by a second call, because agents translated the original template sentences with one program (NOTES.md, Phase 3).
+6. The Muse Ember pilot cap rises from $7 to $9, to build the pool for 32-agent teams (reused in the main run) and measure noise at N = 1, 8 and 32. The overall $65 cap is unchanged.
