@@ -192,11 +192,11 @@ def test_prompt_is_the_same_for_everyone():
 
 def test_grid_matches_plan():
     n = {b: len(expand(b, "main")) for b in ("C", "B", "A1", "A2", "NC", "D", "DC")}
-    assert n == {"C": 348, "B": 104, "A1": 32, "A2": 32, "NC": 42, "D": 48, "DC": 170}
+    assert n == {"C": 348, "B": 104, "A1": 32, "A2": 32, "NC": 42, "D": 48, "DC": 85}
     allowance = lambda b: sum(s["budget"] * s["N"] for s in expand(b, "main")) / USD
     assert [s["level"] for s in expand("NC", "main") if s["team_N"] == 1] == ["loose"] * 10
     # the plan's cost column assumes that every agent spends its whole allowance
-    assert {b: round(allowance(b), 2) for b in n} == {"C": 19.28, "B": 8.0, "A1": 5.44, "A2": 5.44, "NC": 5.54, "D": 3.2, "DC": 8.68}
+    assert {b: round(allowance(b), 2) for b in n} == {"C": 19.28, "B": 8.0, "A1": 5.44, "A2": 5.44, "NC": 5.54, "D": 3.2, "DC": 13.02}
     c8 = {s["seed"]: s for s in expand("C", "main") if s["team_N"] == 8}
     for s in expand("B", "main"):
         assert s["M"] == 8 * common()["m"][s["level"]] and (s["seed"] not in c8 or c8[s["seed"]]["M"] == s["M"])

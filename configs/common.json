@@ -1,12 +1,12 @@
 {
- "_note": "Chosen in the pilot (Phase 3 step 2) from N = 1 and N = 4 runs; the same for every team size. The pool file grows before the main run.",
+ "_note": "Frozen after the pilot (PREREGISTRATION.md). The same for every team size.",
  "b_usd": {
   "muse": 0.01,
-  "deepseek": 0.01
+  "deepseek": 0.03
  },
  "m": {
-  "loose": 192,
-  "linked": 192
+  "loose": 208,
+  "linked": 208
  },
  "params": {
   "muse": {
@@ -22,5 +22,5 @@
  "min_output": 800,
  "compact_at": 40000,
  "max_rounds": 6000,
- "pool": "full.jsonl#f7f831292fc5"
+ "pool": "main.jsonl#af37d02444a9"
 }

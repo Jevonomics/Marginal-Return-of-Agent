@@ -276,3 +276,8 @@ post/       draft and figures
 
 5. Functions are described in free prose from a pool written by Muse Ember and checked by a second call, because agents translated the original template sentences with one program (NOTES.md, Phase 3).
 6. The Muse Ember pilot cap rises from $7 to $9, to build the pool for 32-agent teams (reused in the main run) and measure noise at N = 1, 8 and 32. The overall $65 cap is unchanged.
+
+**After Gate 1, 2026-12-25.**
+
+7. m rises from 192 to 208 functions per agent, because solo agents completed 41% of loose work in the pilot, above the 40% limit.
+8. DeepSeek repeats C on loose work only, at $0.03 per agent (85 runs, $13.02 allowance). At $0.01 it completed too little to measure, and its linked results were too erratic.

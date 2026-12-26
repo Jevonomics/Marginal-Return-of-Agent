@@ -2,8 +2,7 @@
  "block": "DC",
  "provider": "deepseek",
  "levels": [
-  "loose",
-  "linked"
+  "loose"
  ],
  "project": "N",
  "cells": [
@@ -31,5 +30,6 @@
    "N": 32,
    "runs": 4
   }
- ]
+ ],
+ "_note": "Loose only, $0.03 per agent: linked work was too erratic in the pilot. Approved by the owner after Gate 1."
 }

@@ -90,3 +90,44 @@ def test_drift_alarm():
     assert alarm3(runs(0.6))["end"]["tripped"]
     nc = lambda f: [dict(block="NC", level="loose", team_N=n, Y=25 * n * (f if n > 1 else 1) + rng.normal(0, 2 * n)) for n in (1, 8) for _ in range(6)]
     assert not alarm1(nc(1))[8]["tripped"] and alarm1(nc(0.6))[8]["tripped"]
+
+
+def fake_runs(slope, seed=0):
+    """Result records for the whole main grid, with known slopes in block C and DC."""
+    from harness.grid import expand
+    rng, out = np.random.default_rng(seed), []
+    for b in ("C", "B", "A1", "A2", "NC", "D", "DC"):
+        for s in expand(b, "main"):
+            n = s["team_N"]
+            g = {"loose": slope[0], "linked": slope[1]}[s["level"]] if b in ("C", "DC") else 1.0 if b == "NC" else 0.6
+            y = int((80 if s["level"] == "loose" else 32) * n**g * np.exp(rng.normal(0, 0.15)) * (2 if b == "D" else 1))
+            y = min(y, s["M"])
+            spent = s["budget"] * s["N"] / 10**12
+            out.append({**{k: s[k] for k in ("id", "block", "phase", "provider", "level", "N", "team_N", "M", "seed", "tag")}, "Y": y, "Y2": y, "unstable": False,
+                        "share": y / s["M"], "why": {"pass": y, "not written": s["M"] - y}, "written": y, "written_by_several": 0, "budget_usd": s["budget"] / 10**12,
+                        "unused_usd": 0.0, "spent_usd": spent, "spend_by_purpose_usd": {"code": spent}, "tokens": {"new_input": 1000 * n, "known_input": 0, "output": 0}})
+    return out
+
+
+def test_report_on_a_full_fake_experiment():
+    """Every planned result appears, and known slopes come back."""
+    from analysis.report import analyse
+    r = analyse(fake_runs((1.0, 0.75)))
+    assert not r["missing cells"] and not r["bulk generation"]
+    assert r["primary"]["loose"]["verdict"] == "approximately constant" and r["primary"]["linked"]["verdict"] == "decreasing"
+    assert abs(r["linked minus loose"]["difference"] + 0.25) < 0.05
+    for lv, want in (("loose", 1.0), ("linked", 0.75)):
+        assert len(r["robustness"][lv]) == 8
+        assert all(abs(v["slope"] - want) < 0.06 for v in r["robustness"][lv].values())
+    assert len(r["teams against one agent"]) == 8 and len(r["organising themselves"]) == 4 and len(r["double allowance"]) == 4
+    assert abs(r["DeepSeek"]["loose"]["slope"] - 1) < 0.08 and set(r["B"]) == {"loose", "linked"}
+    json.dumps(r)
+
+
+def test_report_with_missing_batches():
+    """An experiment stopped early still gives a report."""
+    from analysis.report import analyse
+    runs = [r for r in fake_runs((1.0, 0.75)) if r["block"] == "C" and r["team_N"] < 16]
+    r = analyse(runs)
+    assert r["primary"]["loose"] and "C loose N=32" in r["missing cells"] and r["DeepSeek"]["loose"] is None
+    assert analyse([])["primary"]["loose"] is None

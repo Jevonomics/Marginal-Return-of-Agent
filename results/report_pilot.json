@@ -1,0 +1,335 @@
+{
+ "runs": 26,
+ "missing cells": [
+  "C loose N=2",
+  "C loose N=4",
+  "C loose N=16",
+  "C linked N=2",
+  "C linked N=4",
+  "C linked N=16",
+  "B loose N=1",
+  "B loose N=2",
+  "B loose N=4",
+  "B loose N=16",
+  "B loose N=32",
+  "B linked N=1",
+  "B linked N=2",
+  "B linked N=4",
+  "B linked N=16",
+  "B linked N=32",
+  "A1 loose N=8",
+  "A1 loose N=32",
+  "A1 linked N=8",
+  "A1 linked N=32",
+  "A2 loose N=8",
+  "A2 loose N=32",
+  "A2 linked N=8",
+  "A2 linked N=32",
+  "NC loose N=1",
+  "NC loose N=8",
+  "NC loose N=32",
+  "NC linked N=8",
+  "NC linked N=32",
+  "D loose N=1",
+  "D loose N=8",
+  "D linked N=1",
+  "D linked N=8",
+  "DC loose N=1",
+  "DC loose N=2",
+  "DC loose N=4",
+  "DC loose N=8",
+  "DC loose N=16",
+  "DC loose N=32"
+ ],
+ "alarms": {
+  "known answer": null,
+  "unstable scores": [],
+  "same thing twice": {}
+ },
+ "primary": {
+  "loose": {
+   "slope": 0.7229636471264653,
+   "lo": 0.6258719079218898,
+   "hi": 0.8395047777122704,
+   "level": 0.975,
+   "verdict": "decreasing"
+  },
+  "linked": {
+   "slope": 0.6764114796522547,
+   "lo": 0.5741156075042367,
+   "hi": 0.7910813522440143,
+   "level": 0.975,
+   "verdict": "decreasing"
+  }
+ },
+ "linked minus loose": {
+  "difference": -0.04655216747421065,
+  "lo": -0.1599796026516345,
+  "hi": 0.06898592340086275
+ },
+ "doublings": {
+  "loose": {
+   "1->8": [
+    0.7092224379935352,
+    0.5780962957686331,
+    0.8601137036235342
+   ],
+   "8->32": [
+    0.7465200056400585,
+    0.5824707260248958,
+    0.9221238760201627
+   ]
+  },
+  "linked": {
+   "1->8": [
+    0.7711984540379162,
+    0.6273260133952077,
+    0.9261041378933799
+   ],
+   "8->32": [
+    0.5139195235625484,
+    0.35967133376343036,
+    0.6586887693614621
+   ]
+  }
+ },
+ "means": {
+  "C loose": {
+   "1": {
+    "runs": 6,
+    "mean": 80.83333333333333,
+    "sd": 21.386132578534777,
+    "per agent": 80.83333333333333
+   },
+   "8": {
+    "runs": 4,
+    "mean": 353.25,
+    "sd": 43.39258769267704,
+    "per agent": 44.15625
+   },
+   "32": {
+    "runs": 3,
+    "mean": 994.3333333333334,
+    "sd": 116.02298622830449,
+    "per agent": 31.072916666666668
+   }
+  },
+  "C linked": {
+   "1": {
+    "runs": 6,
+    "mean": 31.833333333333332,
+    "sd": 8.975893641675277,
+    "per agent": 31.833333333333332
+   },
+   "8": {
+    "runs": 4,
+    "mean": 158.25,
+    "sd": 21.823152842795196,
+    "per agent": 19.78125
+   },
+   "32": {
+    "runs": 3,
+    "mean": 322.6666666666667,
+    "sd": 22.54624876411447,
+    "per agent": 10.083333333333334
+   }
+  },
+  "B loose": {},
+  "B linked": {},
+  "A1 loose": {},
+  "A1 linked": {},
+  "A2 loose": {},
+  "A2 linked": {},
+  "NC loose": {},
+  "NC linked": {},
+  "D loose": {},
+  "D linked": {},
+  "DC loose": {}
+ },
+ "B": {
+  "loose": {
+   "slope": null,
+   "doublings": {}
+  },
+  "linked": {
+   "slope": null,
+   "doublings": {}
+  }
+ },
+ "B minus C": {},
+ "teams against one agent": {},
+ "organising themselves": {},
+ "double allowance": {
+  "loose slope N=1 to 8 at b": [
+   0.7092224379935352,
+   0.5780962957686331,
+   0.8601137036235342
+  ],
+  "linked slope N=1 to 8 at b": [
+   0.7711984540379162,
+   0.6273260133952077,
+   0.9261041378933799
+  ]
+ },
+ "DeepSeek": {
+  "loose": null
+ },
+ "robustness": {
+  "loose": {
+   "without N=1": null,
+   "without N=8": null,
+   "without N=32": null,
+   "per dollar spent": {
+    "slope": 0.7166770781648433,
+    "lo": 0.6218943540954802,
+    "hi": 0.8310326304082188,
+    "level": 0.975,
+    "verdict": "decreasing"
+   },
+   "per token used": {
+    "slope": 0.6558760882118599,
+    "lo": 0.5191591212643203,
+    "hi": 0.8138289579198157,
+    "level": 0.975,
+    "verdict": "decreasing"
+   }
+  },
+  "linked": {
+   "without N=1": null,
+   "without N=8": null,
+   "without N=32": null,
+   "per dollar spent": {
+    "slope": 0.6752457769022945,
+    "lo": 0.5770468817281134,
+    "hi": 0.784150196054325,
+    "level": 0.975,
+    "verdict": "decreasing"
+   },
+   "per token used": {
+    "slope": 0.6302491085842745,
+    "lo": 0.570442074747678,
+    "hi": 0.6865810160721839,
+    "level": 0.975,
+    "verdict": "decreasing"
+   }
+  }
+ },
+ "losses": {
+  "C linked 1": {
+   "runs": 6,
+   "fn: producer missing": 0.11545138888888888,
+   "fn: pass": 0.1657986111111111,
+   "fn: not written": 0.7161458333333334,
+   "completed": 0.1657986111111111,
+   "unused budget": 0.029215733333333327,
+   "written by several": 0.0,
+   "spent on start": 0.007977712291117245,
+   "spent on context": 0.09811453729113932,
+   "spent on orientation": 0.0053381167392779726,
+   "spent on spec": 0.3032055665090771,
+   "spent on code": 0.4675876360130575,
+   "spent on compaction": 0.10278196360972708,
+   "spent on no action": 0.013267626001134403,
+   "fn: wrong": 0.0026041666666666665,
+   "spent on board": 0.0017268415454694348
+  },
+  "C linked 8": {
+   "runs": 4,
+   "fn: producer wrong": 0.140625,
+   "fn: pass": 0.10302734374999999,
+   "fn: wrong": 0.080078125,
+   "completed": 0.10302734374999999,
+   "unused budget": 0.021510337499999997,
+   "written by several": 0.02734375,
+   "spent on start": 0.007899135756903838,
+   "spent on context": 0.10784694391534766,
+   "spent on orientation": 0.06057450311181954,
+   "spent on board": 0.042699929369903744,
+   "spent on spec": 0.304628181225891,
+   "spent on code": 0.3728382308423673,
+   "spent on compaction": 0.09088590458303555,
+   "spent on no action": 0.012627171194731356,
+   "fn: producer missing": 0.09407552083333331,
+   "fn: not written": 0.5804036458333333,
+   "fn: crash": 0.0016276041666666667,
+   "fn: handover misread": 0.00016276041666666666
+  },
+  "C linked 32": {
+   "runs": 3,
+   "fn: not written": 0.86865234375,
+   "fn: producer missing": 0.07693142361111112,
+   "fn: pass": 0.052517361111111105,
+   "fn: producer wrong": 0.00010850694444444444,
+   "fn: wrong": 0.001193576388888889,
+   "fn: crash": 0.0005967881944444444,
+   "completed": 0.052517361111111105,
+   "unused budget": 0.023452566666666664,
+   "written by several": 0.03553602430555555,
+   "spent on start": 0.00791314816055797,
+   "spent on context": 0.12713126836461305,
+   "spent on orientation": 0.1209791625676108,
+   "spent on spec": 0.3090619560066441,
+   "spent on board": 0.04571240229447233,
+   "spent on code": 0.2742253293259987,
+   "spent on compaction": 0.10256517252687557,
+   "spent on no action": 0.012411560753227366
+  },
+  "C loose 1": {
+   "runs": 6,
+   "fn: pass": 0.4210069444444444,
+   "fn: not written": 0.576388888888889,
+   "completed": 0.4210069444444444,
+   "unused budget": 0.051969433333333336,
+   "written by several": 0.0,
+   "spent on start": 0.008159774977649368,
+   "spent on context": 0.08865741087985916,
+   "spent on orientation": 0.016109186240927085,
+   "spent on spec": 0.28743211925115847,
+   "spent on code": 0.5536545448614304,
+   "spent on compaction": 0.04288768636471275,
+   "spent on board": 0.003099277424262689,
+   "fn: wrong": 0.0026041666666666665
+  },
+  "C loose 8": {
+   "runs": 4,
+   "fn: pass": 0.22998046875,
+   "fn: wrong": 0.0017903645833333335,
+   "fn: not written": 0.7682291666666666,
+   "completed": 0.22998046875,
+   "unused budget": 0.023715518749999998,
+   "written by several": 0.06168619791666666,
+   "spent on start": 0.007917940389799186,
+   "spent on context": 0.10532463974424122,
+   "spent on orientation": 0.04664770322850065,
+   "spent on board": 0.025791181017179532,
+   "spent on spec": 0.3234439768413924,
+   "spent on code": 0.4140869048899922,
+   "spent on compaction": 0.06184318133706271,
+   "spent on no action": 0.014944472551832013
+  },
+  "C loose 32": {
+   "runs": 3,
+   "fn: pass": 0.16183810763888887,
+   "fn: wrong": 0.0007595486111111111,
+   "fn: not written": 0.83740234375,
+   "completed": 0.16183810763888887,
+   "unused budget": 0.024525685416666665,
+   "written by several": 0.047688802083333336,
+   "spent on start": 0.007922608356207193,
+   "spent on context": 0.12601525987900292,
+   "spent on orientation": 0.10562198192493667,
+   "spent on board": 0.028024856179689448,
+   "spent on spec": 0.31616396961433674,
+   "spent on code": 0.3261354111575653,
+   "spent on compaction": 0.07993332337970678,
+   "spent on no action": 0.01018258950855483
+  }
+ },
+ "bulk generation": [
+  {
+   "run": "C-muse-linked-N08-s900500-noise-pilot-48fb1a",
+   "written": 1536,
+   "passed": 189
+  }
+ ]
+}

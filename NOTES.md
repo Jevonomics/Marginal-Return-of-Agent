@@ -97,3 +97,5 @@ Containers run in Colima (installed with Homebrew, together with the Docker comm
 **Solo completion** at 192 functions per agent: 41% of loose work (16 solo runs), slightly above the 40% limit of Gate 1. No run came near the ceiling (best 111 of 192).
 
 **Rate limiter.** At 26 runs at once the token limit binds. Waiting was not first come, first served, so large requests waited up to 11 minutes. Fixed after these runs. It affects time, not budgets.
+
+**Phase 4, 2026-12-25.** 208 functions per agent; pool enlarged to 8,112 (`main.jsonl`, $0.27); DeepSeek on loose work only at $0.03. The whole planned analysis is one script, `analysis/report.py`, tested on a fake experiment with known slopes. Muse Ember pilot total: $7.92.
