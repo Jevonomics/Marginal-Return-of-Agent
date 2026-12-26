@@ -1,5 +1,5 @@
 """Run the main batches. Clears the 50-call cost alarm while real cost over the last
-500 settled calls stays below 1.2 times the meter (owner's permission, 2026-12-26). Also clears the refused-calls
+500 settled calls stays below 1.3 times the meter (owner's permission, 2026-12-26; 1.2 until 38 runs were finished). Also clears the refused-calls
 alarm after a wait of 10 minutes, unless it has paused the run three times in a row without a finished run
 (owner's permission, 2026-12-26). Anything else stops here."""
 import re
@@ -13,7 +13,7 @@ from harness.grid import batches, expand
 from harness.money import Ledger
 from pathlib import Path
 
-LIMIT, WINDOW, MAX_CLEARS = 1.2, 500, 40
+LIMIT, WINDOW, MAX_CLEARS = 1.3, 500, 40
 BLOCKS = ["E", "ET", "ED", "EK"]
 REFUSED = re.compile(r"\d+ of the last \d+ calls were rejected or failed$")
 WAIT, MAX_PAUSES = 600, 3
