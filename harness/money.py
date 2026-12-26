@@ -21,7 +21,7 @@ MODEL_IDS = {"muse": "muse-ember-1.1", "deepseek": "deepseek-flash"}
 
 # Hard caps from PLAN.md. Raising any of these needs the owner.
 CAPS = {"muse": 65 * USD, "deepseek": 15 * USD}
-PHASE_CAPS = {("muse", "pilot"): 9 * USD, ("deepseek", "pilot"): 1 * USD}
+PHASE_CAPS = {("muse", "pilot"): 9 * USD, ("muse", "main"): 14 * USD, ("deepseek", "pilot"): 1 * USD}
 
 
 def usd(p):

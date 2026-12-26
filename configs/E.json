@@ -1,0 +1,23 @@
+{
+ "block": "E",
+ "provider": "muse",
+ "levels": [
+  "loose"
+ ],
+ "project": "N",
+ "style": "team",
+ "cells": [
+  {
+   "N": 1,
+   "runs": 10
+  },
+  {
+   "N": 8,
+   "runs": 5
+  },
+  {
+   "N": 32,
+   "runs": 6
+  }
+ ]
+}

@@ -281,3 +281,8 @@ post/       draft and figures
 
 7. m rises from 192 to 208 functions per agent, because solo agents completed 41% of loose work in the pilot, above the 40% limit.
 8. DeepSeek repeats C on loose work only, at $0.03 per agent (85 runs, $13.02 allowance). At $0.01 it completed too little to measure, and its linked results were too erratic.
+
+**Change of direction, 2026-12-26.** The owner judged the returns-to-scale question too narrow for readers and approved building a different main experiment: does an AI team need a boss, or just a dice roll? (`PREREGISTRATION.md`.)
+
+9. The main grid of section 6 is replaced by four team types on loose work (blocks E, ET, ED, EK) with 1, 8 and 32 agents. The earlier frozen plan was never run; it is in the git history (commit 7369634).
+10. The Muse Ember main run gets its own cap of $14. The overall caps are unchanged.

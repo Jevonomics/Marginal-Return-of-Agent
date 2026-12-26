@@ -6,6 +6,8 @@ from pathlib import Path
 
 from .money import USD
 
+ORG_STYLES = ("told", "dice", "king")      # style "team" is a team without any of these
+
 CONFIGS = Path(__file__).parent.parent / "configs"
 SEED0 = {"pilot": 900_000, "main": 0, "test": 500_000}   # pilot projects never reappear in the main data
 
@@ -27,11 +29,12 @@ def make_spec(block, provider, level, n, seed, com, phase, project="N", style="t
         shared["pool"] = com["pool"]    # "path#hash"
     from . import agent
     # tuning in the pilot changes this short hash, so runs with different settings never share a name
-    h = hashlib.sha256(json.dumps([shared, b, m, agent.PROMPT, agent.TOOLS]).encode()).hexdigest()[:6]
+    h = hashlib.sha256(json.dumps([shared, b, m, agent.PROMPT, agent.ORGS, agent.TOOLS]).encode()).hexdigest()[:6]
     name = f"{block}-{provider}-{level}-N{n:02d}-s{seed}" + (f"-{tag}" if tag else "") + (f"-pilot-{h}" if phase == "pilot" else "")
     return {"id": name, "tag": tag, "block": block, "phase": phase, "provider": provider, "level": level,
             "N": agents, "team_N": n, "M": M, "budget": b * n // agents, "seed": seed,
-            "mode": "serial" if style == "sessions" else "parallel", "comm": style != "no communication", **shared}
+            "mode": "serial" if style == "sessions" else "parallel", "comm": style != "no communication",
+            "org": style if style in ORG_STYLES else "none", **shared}
 
 
 def expand(block, phase, com=None, ns=None, levels=None, runs=None, first=0, tag=""):

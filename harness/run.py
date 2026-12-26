@@ -104,14 +104,14 @@ def split_modules(M, n, seed):
 class Run:
     def __init__(self, spec, client, raw_dir, pool):
         """spec: id, block, provider, level, N, M, budget (per agent, picodollars), seed, mode (parallel|serial),
-        comm (bool), and the shared settings (params, max_output, min_output, compact_at, max_rounds)."""
+        comm (bool), org (none|told|dice|king), and the shared settings (params, max_output, min_output, compact_at, max_rounds)."""
         self.s, self.client, self.pool = spec, client, pool
         self.dir = Path(raw_dir) / spec["id"]
         self.dir.mkdir(parents=True, exist_ok=True)
         self.provider = spec["provider"]
         self.resend = self.provider == "deepseek"  # DeepSeek requires earlier reasoning to be sent back
         self.cfg = dict(provider=self.provider, budget=spec["budget"], board=spec["comm"],
-                        team=spec["N"] if spec["comm"] else 1,
+                        team=spec["N"] if spec["comm"] else 1, org=spec["org"], modules=spec["M"] // MODULE_SIZE,
                         **{k: spec[k] for k in ("params", "max_output", "min_output", "compact_at")})
 
     # -------------------------------------------------------------- life cycle
@@ -172,6 +172,12 @@ class Run:
 
     def _active(self):
         act = [a for a in self.st["agents"] if not a["done"]]
+        if self.s["org"] == "king" and not self.st.get("released"):
+            king = self.st["agents"][0]
+            if king["done"] or self.st["round"] > A.KING_ROUNDS or any(p["from"] == 0 for p in self.st["board"]):
+                self.st["released"] = self.st["round"] + 1     # first round in which everyone works
+            else:
+                return [king]                              # waiting costs the others nothing
         return act[:1] if self.s["mode"] == "serial" else act
 
     # -------------------------------------------------------------- one round
@@ -307,7 +313,8 @@ class Run:
                 self.st["board"].append({"from": a["i"], "round": rnd, "text": text})
                 if a["board_seen"] == len(self.st["board"]) - 1:
                     a["board_seen"] += 1  # own post is not unread
-                return "Posted."
+                over = len(str(args["message"])) - A.POST_LIMIT
+                return "Posted." if over <= 0 else f"Posted, but cut off: the last {over} characters were over the limit and are lost."
             if self.s["comm"] and name == "read_board":
                 out, size = [], 0
                 while a["board_seen"] < len(self.st["board"]):
@@ -325,7 +332,7 @@ class Run:
 
     # -------------------------------------------------------------- results
     def _summary_state(self):
-        return {"rounds": self.st["round"], "board": self.st["board"], "writes": self.st["writes"],
+        return {"rounds": self.st["round"], "released": self.st.get("released"), "board": self.st["board"], "writes": self.st["writes"],
                 "agents": [{k: v for k, v in a.items() if k not in ("messages", "pending")} for a in self.st["agents"]]}
 
     def _finish(self, final, res):
@@ -344,9 +351,9 @@ class Run:
         real = self.client.ledger.db.execute  # read only
         with self.client.ledger.lock:
             real_cost = real("SELECT COALESCE(SUM(amount),0) FROM calls WHERE run=?", (self.s["id"],)).fetchone()[0]
-        out = {**{k: self.s[k] for k in ("id", "block", "phase", "provider", "level", "N", "team_N", "M", "seed", "tag", "mode", "comm")},
+        out = {**{k: self.s[k] for k in ("id", "block", "phase", "provider", "level", "N", "team_N", "M", "seed", "tag", "mode", "comm", "org")},
                "budget_usd": usd(self.s["budget"]), "Y": sc["Y"], "Y2": sc["Y2"], "unstable": sc["unstable"], "share": sc["Y"] / self.s["M"],
-               "why": sc["why"], "rounds": st["rounds"], "posts": len(st["board"]),
+               "why": sc["why"], "rounds": st["rounds"], "posts": len(st["board"]), "released": st["released"], "same_start": same_start(st["writes"], paths),
                "spent_usd": sum(usd(a["meter"]["spent"]) for a in ag), "unused_usd": sum(usd(a["meter"]["budget"] - a["meter"]["spent"]) for a in ag),
                "real_usd": usd(real_cost), "spend_by_purpose_usd": spend,
                "tokens": {k: sum(a["tokens"][k] for a in ag) for k in ag[0]["tokens"]},
@@ -358,6 +365,16 @@ class Run:
                "calls": sum(a["calls"] for a in ag), "functions": sc["functions"], "version": json.loads((self.dir / "run.json").read_text())["version"]}
         write_atomic(res, json.dumps(out).encode())
         return out
+
+
+def same_start(writes, paths):
+    """How many agents began on a module that another agent also began on (first function file each one wrote)."""
+    first = {}
+    for _, i, p in writes:
+        if p in paths:
+            first.setdefault(i, p.split("/")[1])
+    n = list(first.values())
+    return {"agents": len(n), "shared": sum(n.count(m) > 1 for m in n)}
 
 
 def clean(msg, ws):

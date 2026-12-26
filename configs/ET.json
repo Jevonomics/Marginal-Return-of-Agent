@@ -1,0 +1,19 @@
+{
+ "block": "ET",
+ "provider": "muse",
+ "levels": [
+  "loose"
+ ],
+ "project": "N",
+ "style": "told",
+ "cells": [
+  {
+   "N": 8,
+   "runs": 5
+  },
+  {
+   "N": 32,
+   "runs": 4
+  }
+ ]
+}

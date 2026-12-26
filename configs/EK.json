@@ -1,0 +1,19 @@
+{
+ "block": "EK",
+ "provider": "muse",
+ "levels": [
+  "loose"
+ ],
+ "project": "N",
+ "style": "king",
+ "cells": [
+  {
+   "N": 8,
+   "runs": 5
+  },
+  {
+   "N": 32,
+   "runs": 10
+  }
+ ]
+}

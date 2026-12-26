@@ -115,3 +115,19 @@ Prompted by the owner's question whether leaders fix the cost of self-organisati
 | [Cursor, January 2026](https://cursor.com/blog/scaling-agents) and [February](https://cursor.com/blog/self-driving-codebases) | Practice, not a controlled test: 20 equal agents worked like 1 to 3; planners with sub-planners and workers solved most of it |
 
 **Consequence:** "nobody has grown the work with the team" is no longer true and must not be claimed. Not found: such a test for coding work with a fixed dollar budget per agent, or one that compares these structures there.
+
+## Copies collide, 2026-12-26
+
+**Pilot boards** (tag `noise`, 6 runs with 32 agents, 367 posts). Of 312 claims that could be read automatically, 143 (46%) began at a module number divisible by 100; 1% would by chance. No post was found in which an agent assigned work to others. In the three loose runs, 19 to 23 of 32 agents wrote their first function in a module where another agent also began.
+
+**Upper limit of the prize.** In those loose runs teams reached 39% of solo output per agent. If every extra copy of a function had been a new passing function, it would have been 64%. This overstates it, because some rewrites repair a file.
+
+**Pick a spot** (`scripts_pilot/pick_a_spot.py`, one-shot, 768 modules, about $0.15). Chance that two copies trying to avoid each other choose the same module: DeepSeek 66%, Muse Ember 3% (chance: 0.1%). Saying that the others are exact copies changed neither. With longer thinking DeepSeek fell to 3%. **Caveat:** 182 of 640 Muse replies came back empty at the length limit, so its figures come from the replies that finished.
+
+**Hidden gems** (`scripts_pilot/hidden_gem.py`, $0.014). Differently worded requests for a little-known place often got the same answer (up to 63%). Already studied by others, so not pursued.
+
+**Closest earlier work.** [2604.09502](https://arxiv.org/abs/2604.09502): models lag behind people in diverging when that is rewarded. [2608.12547](https://arxiv.org/abs/2608.12547): copies told that they play copies do poorly in teams of four or more. [2611.36764](https://arxiv.org/abs/2611.36764): private randomness lowers correlation at two of three shares but does not restore the advantage. So "AI copies make the same choices" is **not** new. Not found: what it costs a team doing real work, and how much a random start recovers.
+
+**New team types.** The prompts differ in one line (`ORGS` in `harness/agent.py`); the current team's prompt is identical to the pilot's. In king teams the others wait, at no cost, until the king's first post (at most 10 rounds). A post over 1,000 characters is now reported as cut off, for every team type; before, it was cut silently. The new prompts have only been run with a mock model.
+
+**Number of runs.** With the pilot's noise (10%), 6 king runs against 6 dice runs would recognise truly equal teams only about half the time; 10 against 10 about 80%. Hence 10.

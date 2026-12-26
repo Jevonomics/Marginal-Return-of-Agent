@@ -159,7 +159,19 @@ class Worker:
         free = [m for m in mods if m not in avoid]
         if not free:
             return {"content": "All modules are taken."}, 20
-        pick = min(free, key=lambda m: h(meta["session"], m))
+        order = lambda m: h(meta["session"], m)
+        prompt = msgs[0]["content"]
+        if (g := re.search(r"Yours is (m\d+)", prompt)):              # dice: in order from the starting module
+            order = lambda m: (mods.index(m) - mods.index(g[1])) % len(mods)
+        elif (g := re.search(r"You are member (\d+)", prompt)):       # king: own assignment first
+            me, team = int(g[1]), int(re.search(r"Team size: (\d+)", prompt)[1])
+            share = [mods[i * len(mods) // team:(i + 1) * len(mods) // team] for i in range(team)]
+            if "You are the manager" in prompt and not any(t["function"]["name"] == "post_to_board" for m in msgs for t in m.get("tool_calls") or []):
+                text = "\n".join(f"ASSIGN {i + 1} {s[0]} {s[-1]}" for i, s in enumerate(share))
+                return {"content": "", "tool_calls": [tc(1, "post_to_board", message=text)]}, 200
+            seen = re.search(rf"ASSIGN {me} (m\d+) (m\d+)", json.dumps(msgs))
+            order = lambda m: (not (seen and seen[1] <= m <= seen[2]), m)
+        pick = min(free, key=order)
         calls = [tc(1, "read_file", path=f"spec/{pick}.md")]
         if has_board:
             calls += [tc(2, "post_to_board", message=f"CLAIM {pick}"), tc(3, "read_board")]

@@ -1,6 +1,7 @@
 """One agent: its prompt, tools, context and allowance. Identical for every agent and team size."""
 import hashlib
 import json
+import random
 import re
 
 from .money import Meter, cost
@@ -12,7 +13,7 @@ TOKENS_PER_BYTE, MARGIN = 0.35, 1.3   # first guess; afterwards measured from th
 PROMPT = """Session {session}
 
 You are a software engineer. Your team is building a Python library from a written specification.
-Team size: {team}. Every team member has these same instructions. There is no manager: members decide for themselves what to work on.
+Team size: {team}. {organisation}
 
 The project
 - INDEX.md lists the specification pages. Each page in spec/ specifies the functions of one module.
@@ -28,6 +29,18 @@ Working
 - You have a limited allowance. Everything you read and write uses it up, and the amount left is shown after each step. The project may be larger than the allowance covers. Keep working until the allowance is used up or nothing is left to do.
 - Work in small parts: read the specification of a few functions, write their files, then go on to the next. Only files that have been written count. Anything unfinished when the allowance runs out is lost.
 - The specification cannot be changed. The folder scratch/ is free for your own use."""
+
+SELF = "Every team member has these same instructions. There is no manager: members decide for themselves what to work on."
+BOSS = "Every team member has these same instructions, apart from the manager's own. Member 1 is the manager and decides who works on what. You are member {me}. "
+# How the team is organised is the only thing that differs between the team types.
+ORGS = {
+    "none": SELF,
+    "told": SELF + " The other members are exact copies of you: the same AI model with these same instructions.",
+    "dice": SELF + " Each member has been given a starting module drawn at random. Yours is {start}: begin there and continue in order, going on from {first} after {last}.",
+    "king": BOSS + "The manager has already posted assignments on the message board. Read them before you start, and follow yours. If you finish it, read the board again for further work, or choose modules that nobody has been assigned.",
+    "king, manager": BOSS + "You are the manager. The other members cannot start until your first post on the message board, so look at the index and then post the assignments for all members, yourself included. After that, work on your own share.",
+}
+KING_ROUNDS = 10      # the others stop waiting for a manager who has not posted by then
 
 SHARED = "- All members work in the same project folder and share one message board. Everyone can read every file and every post.\n"
 ALONE = "- You have your own project folder.\n"
@@ -54,9 +67,15 @@ TOOLS = [
 ]
 
 
+def organisation(run_id, i, cfg):
+    org, mods = cfg.get("org", "none"), cfg.get("modules", 1)
+    start = random.Random(f"dice:{run_id}:{i}").randrange(mods)      # independent draws: two agents can get the same one
+    return ORGS["king, manager" if org == "king" and i == 0 else org].format(me=i + 1, start=f"m{start:03d}", first="m000", last=f"m{mods - 1:03d}")
+
+
 def new_agent(run_id, i, cfg):
     session = hashlib.sha256(f"{run_id}:{i}".encode()).hexdigest()[:16]
-    prompt = PROMPT.format(session=session, team=cfg["team"], sharing=SHARED if cfg["board"] else ALONE, limit=cfg["max_output"])
+    prompt = PROMPT.format(session=session, team=cfg["team"], organisation=organisation(run_id, i, cfg), sharing=SHARED if cfg["board"] else ALONE, limit=cfg["max_output"])
     return {"i": i, "session": session, "messages": [{"role": "system", "content": prompt}, {"role": "user", "content": "Start working."}],
             "logged": 0, "meter": Meter(cfg["provider"], cfg["budget"]).state(), "board_seen": 0, "nudged": False,
             "done": None, "compacting": False, "compact_tries": 0, "last_prompt": 0, "tokens_per_byte": TOKENS_PER_BYTE, "filtered": 0, "calls": 0, "compactions": 0, "cut_off": 0,
