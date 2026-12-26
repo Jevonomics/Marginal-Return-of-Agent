@@ -99,3 +99,19 @@ Containers run in Colima (installed with Homebrew, together with the Docker comm
 **Rate limiter.** At 26 runs at once the token limit binds. Waiting was not first come, first served, so large requests waited up to 11 minutes. Fixed after these runs. It affects time, not budgets.
 
 **Phase 4, 2026-12-25.** 208 functions per agent; pool enlarged to 8,112 (`main.jsonl`, $0.27); DeepSeek on loose work only at $0.03. The whole planned analysis is one script, `analysis/report.py`, tested on a fake experiment with known slopes. Muse Ember pilot total: $7.92.
+
+## Second literature check, 2026-12-26: structure of teams
+
+Prompted by the owner's question whether leaders fix the cost of self-organisation. Downloaded and read in part (abstract plus the sections on design and scaling), except where noted.
+
+| Source | What it adds |
+|---|---|
+| [NatureSwarm](https://arxiv.org/abs/2612.06455) (3 Dec 2026) | **Missed in Phase 0, and close to block C:** simulated rescue teams of 8 to 128 drones (1,024 with a frontier model) where the work grows with the team. Leaderless rules held steady (82% to 79% of victims); a single coordinator run by small models fell from 83% to 41%. Crossover at about 10 and 21 drones for two small models. A two-level coordinator lost to leaderless rules with every smaller model from 16 drones on; separate coordinators for districts known in advance did much better. A frontier model's coordinator kept its lead. Simulation with listed options; no dollar budget per agent; it names coding agents as an open question |
+| [Drop the Hierarchy and Roles](https://arxiv.org/abs/2603.28990) | 4 to 256 agents. A fixed speaking order with self-chosen roles beat a coordinator by 14%; weaker models still gained from rigid structure. Quality judged by a model; task does not grow |
+| [Teams as Distributed Systems](https://arxiv.org/abs/2603.12229) | 1 to 5 coding agents, fixed task. Preassigned work: median speedup 1.26, self-assigned 0.85 (current version) |
+| [Science of Scaling Agent Systems](https://arxiv.org/abs/2512.08296) | Centralised, decentralised, hybrid at equal compute. From +81% to -70% depending on the task; no structure wins everywhere |
+| [Can AI Models Direct Each Other?](https://arxiv.org/abs/2603.26458) | One manager, one worker. Strong manager with weak worker 62%, strong agent alone 60%, weak with weak 42%, weak alone 44% |
+| [Loop-Back Authority](https://arxiv.org/abs/2609.14767) | Report writing: the manager's revisions made reports worse, at 51.5% more tokens |
+| [Cursor, January 2026](https://cursor.com/blog/scaling-agents) and [February](https://cursor.com/blog/self-driving-codebases) | Practice, not a controlled test: 20 equal agents worked like 1 to 3; planners with sub-planners and workers solved most of it |
+
+**Consequence:** "nobody has grown the work with the team" is no longer true and must not be claimed. Not found: such a test for coding work with a fixed dollar budget per agent, or one that compares these structures there.
