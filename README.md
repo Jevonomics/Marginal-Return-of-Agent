@@ -1,6 +1,6 @@
 # Do AI agents have increasing, constant, or decreasing returns to scale?
 
-See [PLAN.md](PLAN.md) for the experiment and [NOTES.md](NOTES.md) for sources and decisions. No paid runs have been made yet.
+See [PLAN.md](PLAN.md) for the experiment and [NOTES.md](NOTES.md) for sources and decisions. Status: pilot approved.
 
 ```
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt

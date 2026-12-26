@@ -36,11 +36,12 @@ def expand(block, phase, com=None, ns=None, levels=None, runs=None, first=0, tag
     """All runs of a block. ns, levels, runs (per cell) and first (project number) select a part of it, for the pilot."""
     c, com = load(block), com or common()
     cells = {x["N"]: x["runs"] for x in c["cells"]}
+    only = {x["N"]: x["levels"] for x in c["cells"] if "levels" in x}   # cells that exist for some levels only
     for n in ns or []:
         if n not in cells and runs is None:
             raise ValueError(f"block {block} has no cell N = {n}; give the number of runs")
     return [make_spec(c["block"], c["provider"], lv, n, SEED0[phase] + first + i, com, phase, c["project"], c.get("style", "team"), c.get("allowance", 1), tag)
-            for lv in (levels or c["levels"]) for n in (ns or cells) for i in range(runs or cells[n])]
+            for lv in (levels or c["levels"]) for n in (ns or cells) if lv in only.get(n, c["levels"]) or levels for i in range(runs or cells[n])]
 
 
 def batches(specs, k, seed=0):

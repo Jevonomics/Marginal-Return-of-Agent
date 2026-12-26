@@ -262,3 +262,12 @@ analysis/   simulation, statistics, charts
 results/    run table, raw records
 post/       draft and figures
 ```
+
+## 12. Amendments approved by the owner
+
+**Gate 0, 2026-12-25.** Pilot approved, capped at $7 Muse Ember and $1 DeepSeek.
+
+1. The main grid gains 10 loose N = 1 runs without communication ($0.10), the like-for-like baseline for alarm 1.
+2. Alarm 3 is funded: four projects per level, repeated at the start, middle and end (`configs/R.json`, $0.24).
+3. Gate 1 also requires a solo agent to complete at most 40% of its project on average, and a log spread between solo runs of at most 0.6.
+4. Agents act in simultaneous rounds, and the prompt states the team size (NOTES.md, decisions 3 and 4).

@@ -9,6 +9,13 @@
  "style": "no communication",
  "cells": [
   {
+   "N": 1,
+   "runs": 10,
+   "levels": [
+    "loose"
+   ]
+  },
+  {
    "N": 8,
    "runs": 10
   },
@@ -16,5 +23,6 @@
    "N": 32,
    "runs": 6
   }
- ]
+ ],
+ "_note": "N = 1 (loose only) is the like-for-like baseline of alarm 1. Added at Gate 0, $0.10."
 }

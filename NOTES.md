@@ -57,7 +57,7 @@ Read from the providers' pages on 2026-12-25. Prices and model IDs match the pla
 3. **Rounds.** All agents send their request at the same moment, then the replies are carried out one by one in random order. Agents in the same round do not see each other's actions. In round 1 nobody can see another's claim, so this adds some duplicated work that grows with N and **pushes the slope down**. The alternative, one agent after another within a round, hides that cost and makes N = 32 runs many times slower.
 4. **The prompt states the team size** ("Team size: 8"). Everything else is identical.
 5. **No-communication agents** get only the index and pages of their own share, and "Team size: 1". Each function is scored in its owner's folder, so helper files are not lost in a merge.
-6. **Alarm 1 uses N = 1 without communication as its baseline.** Block C's solo runs have a board and would not be a like-for-like comparison. The main grid has no such cell.
+6. **Alarm 1 uses N = 1 without communication as its baseline.** Block C's solo runs have a board and would not be a like-for-like comparison. Ten such runs were added to the main grid at Gate 0.
 7. **M must be a multiple of 16**, so that every project has exactly the same mix.
 8. **Chat Completions for both models.** Meta recommends its Responses API, which keeps reasoning between turns.
 9. **A2** states the team size as the number of sessions, like the team it is compared with.
