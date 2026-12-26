@@ -22,5 +22,5 @@
  "min_output": 800,
  "compact_at": 40000,
  "max_rounds": 6000,
- "pool": "pilot2.jsonl#af701513963e"
+ "pool": "full.jsonl#f7f831292fc5"
 }

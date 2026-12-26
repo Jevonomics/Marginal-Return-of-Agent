@@ -89,3 +89,11 @@ Containers run in Colima (installed with Homebrew, together with the Docker comm
 **Reply times (Meta):** median 2.4 s, 99th percentile 58 s, longest 382 s. One slow reply holds up its whole team for that round, so it costs time, not money.
 
 **DeepSeek, N = 1 and 4** (tags `ds`, `ds03`). The API works; real cost 1.03 to 1.05 times the meter. At $0.01 it is too weak to measure: solo 15.8 loose and 1.8 linked functions (4 runs each). At $0.03 solo loose rises to 80.7 (3 runs: 104, 102, 36), but linked stays erratic (4, 65, 0). Its budget is not yet chosen.
+
+**Noise, block C at N = 1, 8, 32** (tag `noise`; 6, 4 and 3 runs per level; pool of 7,503 functions; $2.87). Functions passed per agent: loose 80.8, 44.2, 31.1; linked 31.8, 19.8, 10.1. Spread between runs: about 27% for N = 1, 13% for N = 8, 10% for N = 32, below the "low noise" case of Phase 1. With that noise (team 0.12, agent 0.25; also with the team part doubled) the simulation finds a slope of 0.8 in every one of 1,200 simulated experiments.
+
+**A shortcut was tried again and failed** (linked, N = 8, project 900500). One agent wrote a program that interprets the prose by keywords and generated every file still missing. 6 of those 1,216 files passed (0.5%); of the 320 written by hand, 183 passed. It also misled teammates, who saw every file in place. The run is kept. The share of passes in mass-generated files should be watched in the main run.
+
+**Solo completion** at 192 functions per agent: 41% of loose work (16 solo runs), slightly above the 40% limit of Gate 1. No run came near the ceiling (best 111 of 192).
+
+**Rate limiter.** At 26 runs at once the token limit binds. Waiting was not first come, first served, so large requests waited up to 11 minutes. Fixed after these runs. It affects time, not budgets.

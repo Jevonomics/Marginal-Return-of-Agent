@@ -275,3 +275,18 @@ def test_reading_does_not_retire_agents_early():
             left = 1 - a["meter"]["spent"] / a["meter"]["budget"]
         need = (pages * 2000 * 70_000 + 800 * 350_000) / cfg["budget"]
         assert 0 <= left < need * 1.5 + 0.03, (pages, left, need)
+
+
+def test_rate_limiter_serves_in_order():
+    """A large request must not be overtaken for ever by small ones."""
+    import threading
+    import time
+    from harness.providers import RateLimiter
+    lim, done, threads = RateLimiter(60_000, 600_000), [], []
+    lim.level["t"] = 0
+    for i in range(12):
+        t = threading.Thread(target=lambda i=i: (lim.wait(5000 if i == 2 else 500), done.append(i)))
+        t.start(); threads.append(t); time.sleep(0.01)
+    for t in threads:
+        t.join(10)
+    assert sorted(done) == list(range(12)) and done.index(2) <= 3

@@ -45,23 +45,27 @@ class NotApproved(RuntimeError):
 
 
 class RateLimiter:
-    """Keeps below requests and tokens per minute."""
+    """Keeps below requests and tokens per minute. First come, first served: otherwise small requests keep overtaking large ones."""
 
     def __init__(self, rpm, tpm):
         self.cap, self.level = {"r": rpm, "t": tpm}, {"r": rpm / 10, "t": tpm / 10}
         self.t = time.monotonic()
         self.lock = threading.Lock()
+        self.next_ticket = self.serving = 0
 
     def wait(self, tokens):
+        with self.lock:
+            ticket, self.next_ticket = self.next_ticket, self.next_ticket + 1
         while True:
             with self.lock:
                 now = time.monotonic()
                 for k, c in self.cap.items():
                     self.level[k] = min(c / 10, self.level[k] + (now - self.t) * c / 60)
                 self.t = now
-                if self.level["r"] >= 1 and self.level["t"] >= min(tokens, self.cap["t"] / 10):
+                if ticket == self.serving and self.level["r"] >= 1 and self.level["t"] >= min(tokens, self.cap["t"] / 10):
                     self.level["r"] -= 1
                     self.level["t"] -= tokens
+                    self.serving += 1
                     return
             time.sleep(0.05)
 
