@@ -43,16 +43,32 @@ Read from the providers' pages on 2026-12-25. Prices and model IDs match the pla
 - Neither provider says whether timed-out calls are billed. The ledger counts them at the worst case.
 - Not found: minimum length and lifetime of Meta's cache.
 
+## Phase 1: fake-data results
+
+`results/phase1_simulation.json`. The plan does not define "low", "medium" and "high" noise, so the levels were fitted to its table (run-to-run spread of about 30%, 45% and 60%). Matching the table is therefore not independent evidence; the false-claim rates are.
+
+- With the planned solo completion of 40%, a true slope of 1 is wrongly called increasing or decreasing in at most 3.7% of simulations.
+- **Exception:** if single agents differ a lot from each other (log spread 0.8), lucky solo runs hit the ceiling and false claims reach 7.6% at 40% completion, 16.8% at 50% and 35.8% at 60%. Proposed extra condition for Gate 1: solo completion at or below 40% and solo spread at or below 0.6.
+
 ## Decisions made while building (for the owner to confirm)
 
 1. **Producers return `(answer, handover)`.** The plan wants one requirement per function but does not say how a producer is tested. Its answer is specified and tested; the format of the handover is left open.
-2. **Rounds.** All agents send their request at the same moment, then the replies are carried out one by one in random order. Agents in the same round do not see each other's actions.
-3. **The prompt states the team size** ("Team size: 8"). Everything else is identical. Without it a solo agent would spend money looking for colleagues.
-4. **No-communication agents** get only the index and pages of their own share, and "Team size: 1".
-5. **M must be a multiple of 16**, so that every project has exactly the same mix.
-6. **Chat Completions for both models.** Meta recommends its Responses API, which keeps reasoning between turns.
-7. **A2** states the team size as the number of sessions, like the team it is compared with.
-8. **Interval.** The plain bootstrap interval was too narrow at N = 16 and 32 (10 to 14 runs). Two small-sample corrections were added (`analysis/stats.py`).
+2. **Loose and linked projects are matched.** Same data types, steps and kinds of answer. The only difference is that linked consumers start from a handover instead of the data (their pages are about 20% longer, because they name the producer).
+3. **Rounds.** All agents send their request at the same moment, then the replies are carried out one by one in random order. Agents in the same round do not see each other's actions. In round 1 nobody can see another's claim, so this adds some duplicated work that grows with N and **pushes the slope down**. The alternative, one agent after another within a round, hides that cost and makes N = 32 runs many times slower.
+4. **The prompt states the team size** ("Team size: 8"). Everything else is identical.
+5. **No-communication agents** get only the index and pages of their own share, and "Team size: 1". Each function is scored in its owner's folder, so helper files are not lost in a merge.
+6. **Alarm 1 uses N = 1 without communication as its baseline.** Block C's solo runs have a board and would not be a like-for-like comparison. The main grid has no such cell.
+7. **M must be a multiple of 16**, so that every project has exactly the same mix.
+8. **Chat Completions for both models.** Meta recommends its Responses API, which keeps reasoning between turns.
+9. **A2** states the team size as the number of sessions, like the team it is compared with.
+10. **Intervals.** Bootstrap over projects as planned, with two small-sample corrections, because some cells have only 6 to 14 runs.
+11. **"Crash" and "handover misread" are separate.** A consumer that raises an error may have met an unexpected format or have its own bug. The two cannot be told apart, so the post should compare the crash rate of consumers with that of unlinked functions.
+
+## Independent review
+
+A separate agent that had not written the code reviewed the first version and reported 15 findings, plus minor ones. All were fixed or, for the design choices, documented above. Most fixes have a test. Without one: the rate limiter now counting requested output, and the stop when two scorings of a run differ. Alarms 1 and 3 are run by hand with `python -m analysis.alarms`, not automatically. The most serious: every compaction would have been refused by Meta; four kinds of ordinary agent output could make a run impossible to finish, more often at large N; the isolation test did not test the real path; pilot and main runs would have been pooled; agents were retired with money left after reading a lot. The fixes themselves have not had a second independent review.
+
+Cannot be checked without a paid call: whether the real APIs accept our requests exactly as sent, whether Meta counts reasoning towards `max_tokens`, and how often its cache hits.
 
 ## Environment
 

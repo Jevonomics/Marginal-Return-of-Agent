@@ -89,6 +89,7 @@ class Ledger:
 
     status: reserved (in flight) -> settled (billed amount known)
                                  -> kept    (outcome unknown: worst case counts as spent)
+                                 -> failed   (service broke off; billed amount known)
                                  -> released (provider rejected the call, nothing billed)
     Only one process may hold a ledger. Reservations left by a dead process become 'kept'.
     """
@@ -149,10 +150,10 @@ class Ledger:
             self.db.execute(f"UPDATE calls SET status=?, amount=?{cols} WHERE id=?", (status, amount, *kw.values(), call_id))
             self.totals[row[0], row[1]] += amount - row[3]
 
-    def settle(self, call_id, provider, prompt, cached, output, model="", late=False):
+    def settle(self, call_id, provider, prompt, cached, output, model="", late=False, status="settled"):
         """late=True: the reply was saved but the process died before settling."""
         a = cost(provider, prompt, cached, output)
-        self._finish(call_id, "settled", a, ("reserved", "kept") if late else ("reserved",),
+        self._finish(call_id, status, a, ("reserved", "kept") if late else ("reserved",),
                      prompt=prompt, cached=cached, output=output, model=model)
         return a
 

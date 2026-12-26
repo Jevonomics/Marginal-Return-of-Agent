@@ -24,7 +24,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from tasks.generate import MODULE_SIZE, generate, render
-from tasks.score import merge_no_comm, score
+from tasks.score import score
 
 from . import agent as A
 from .client import InfraFailure, settle_saved
@@ -137,20 +137,20 @@ class Run:
         self.log = Log(self.dir / "events.jsonl")
         self.replies = {(e["round"], e["agent"]): e for e in self.log.old if e["type"] == "reply"}
         ck = self.dir / "checkpoint.gz"
-        with Sandbox() as self.box:
+        with Sandbox(self.s["team_N"]) as self.box:
             if ck.exists():
                 d = json.loads(gzip.decompress(ck.read_bytes()))
                 self.st = d["state"]
-                self._box(op="load", tar=d["tar"])
+                self.box.load(base64.b64decode(d["tar"]))
             else:
                 self.st = {"round": 0, "board": [], "writes": [], "agents": [A.new_agent(self.s["id"], i, self.cfg) for i in range(self.s["N"])]}
                 self._box(op="setup", spaces=self._spaces())
             while self._active() and self.st["round"] < self.s["max_rounds"]:
                 self._round()
-                tar = self._box(op="save")["v"]
+                tar = base64.b64encode(self.box.save()).decode()
                 self.log.flush()
                 write_atomic(ck, gzip.compress(json.dumps({"state": self.st, "tar": tar}).encode(), 1))
-            tar = base64.b64decode(self._box(op="save")["v"])
+            tar = self.box.save()
         self.log.add(type="end", sync=True, state=self._summary_state())
         self.log.f.close()
         write_atomic(self.dir / "state.json", json.dumps(self._summary_state()).encode())
@@ -165,7 +165,7 @@ class Run:
 
     def _box(self, **q):
         r = self.box.call(**q)
-        if not r["ok"] and q["op"] in ("setup", "save", "load"):
+        if not r["ok"] and q["op"] == "setup":
             raise InfraFailure(r["v"])
         return r
 
@@ -209,11 +209,20 @@ class Run:
         save = lambda cid, reply: self.log.add(type="reply", sync=True, round=rnd, agent=a["i"], call=cid, reply=reply)
         return self.client.call(body, meta, A.prompt_bound(a, self.cfg), save, lambda u: A.meter_cost(a, u))
 
+    def _reasoning(self, msg):
+        """DeepSeek refuses a request with tools when earlier reasoning is missing."""
+        return {"reasoning_content": msg.get("reasoning_content") or ""} if self.resend and "reasoning_content" in msg else {}
+
     def _act(self, rnd, a, reply):
         msg, usage = json.loads(json.dumps(reply["message"])), reply["usage"]
         a["logged"] = len(a["messages"])
         if a["compacting"]:
             A.account(a, usage, self.resend, {"compaction": 1})
+            if not (msg.get("content") or "").strip() and a["compact_tries"] < 2:
+                a["compact_tries"] += 1      # it called a tool or wrote nothing: ask again
+                a["pending"] = {"compaction": 1}
+                a["messages"] += [{"role": "assistant", "content": "(no notes)", **self._reasoning(msg)}, {"role": "user", "content": A.COMPACT}]
+                return
             m = A.Meter(**a["meter"])
             m.compacted()
             a.update(meter=m.state(), compacting=False, last_prompt=0, logged=0, compactions=a["compactions"] + 1, pending={"compaction": 1})
@@ -225,14 +234,13 @@ class Run:
             c = A.category(name, args or {})
             cats[c] = cats.get(c, 0) + len(json.dumps(args or {}))
         A.account(a, usage, self.resend, cats or {"no action": 1})
-        keep = {"role": "assistant", "content": msg.get("content") or ""}
+        keep = {"role": "assistant", "content": msg.get("content") or ("" if calls else "(no text)"), **self._reasoning(msg)}
         if calls:
             keep["tool_calls"] = [{"id": cid, "type": "function", "function": {"name": n, "arguments": json.dumps(ar or {}, ensure_ascii=False)}} for cid, n, ar in calls]
-        if self.resend and msg.get("reasoning_content") is not None:
-            keep["reasoning_content"] = msg["reasoning_content"]
         a["messages"].append(keep)
         cut = reply["finish"] == "length"
         a["cut_off"] += cut
+        a["filtered"] += reply["finish"] == "content_filter"
         if not calls:
             if cut:
                 a["messages"].append({"role": "user", "content": A.CUT_OFF})
@@ -268,6 +276,8 @@ class Run:
         else:
             uid, ws = UID0 + a["i"], f"a{a['i']:02d}"
         try:
+            if any("\0" in str(args.get(k, "")) for k in ("path", "command")):
+                return "Error: invalid arguments (NUL character)."
             if name == "read_file":
                 off = max(0, int(args.get("offset") or 0))
                 r = self._box(op="read", uid=uid, ws=ws, path=str(args["path"]), offset=off, limit=A.READ_LIMIT)
@@ -284,7 +294,11 @@ class Run:
                 self.st["writes"].append([rnd, a["i"], os.path.normpath(path)])
                 return "Written."
             if name == "run_command":
-                v = self._box(op="run", uid=uid, ws=ws, cmd=str(args["command"]), cpu=10, wall=20, limit=A.RUN_LIMIT)["v"]
+                r = self._box(op="run", uid=uid, ws=ws, cmd=str(args["command"]), cpu=10, wall=20, limit=A.RUN_LIMIT)
+                if not r["ok"]:
+                    return "Error: " + clean(r["v"], ws)
+                v = r["v"]
+                self.st["writes"] += [[rnd, a["i"], p] for p in v["changed"]]
                 more = f"\n[output cut: {v['size']} bytes in total]" if v["size"] > A.RUN_LIMIT else ""
                 return f"[exit code: {v['code']}]\n{v['text']}{more}"
             if self.s["comm"] and name == "post_to_board":
@@ -314,10 +328,8 @@ class Run:
                 "agents": [{k: v for k, v in a.items() if k not in ("messages", "pending")} for a in self.st["agents"]]}
 
     def _finish(self, final, res):
-        tar = final.read_bytes()
-        if not self.s["comm"]:
-            tar = merge_no_comm(tar, {m: f"a{o:02d}" for m, o in split_modules(self.s["M"], self.s["N"], self.s["seed"]).items()})
-        sc = score(self.project, tar)
+        owner = None if self.s["comm"] else {m: f"a{o:02d}" for m, o in split_modules(self.s["M"], self.s["N"], self.s["seed"]).items()}
+        sc = score(self.project, final.read_bytes(), owner)
         st = json.loads((self.dir / "state.json").read_text())
         writers = {}
         for _, i, p in st["writes"]:
@@ -331,7 +343,7 @@ class Run:
         real = self.client.ledger.db.execute  # read only
         with self.client.ledger.lock:
             real_cost = real("SELECT COALESCE(SUM(amount),0) FROM calls WHERE run=?", (self.s["id"],)).fetchone()[0]
-        out = {**{k: self.s[k] for k in ("id", "block", "phase", "provider", "level", "N", "M", "seed", "mode", "comm")},
+        out = {**{k: self.s[k] for k in ("id", "block", "phase", "provider", "level", "N", "team_N", "M", "seed", "tag", "mode", "comm")},
                "budget_usd": usd(self.s["budget"]), "Y": sc["Y"], "Y2": sc["Y2"], "unstable": sc["unstable"], "share": sc["Y"] / self.s["M"],
                "why": sc["why"], "rounds": st["rounds"], "posts": len(st["board"]),
                "spent_usd": sum(usd(a["meter"]["spent"]) for a in ag), "unused_usd": sum(usd(a["meter"]["budget"] - a["meter"]["spent"]) for a in ag),
@@ -341,7 +353,7 @@ class Run:
                "written_by_several": sum(len(w) > 1 for p, w in writers.items() if p in paths),
                "extra_writers": sum(len(w) - 1 for p, w in writers.items() if p in paths),
                "ended": {r: sum(a["done"] == r for a in ag) for r in {a["done"] for a in ag} if r},
-               "compactions": sum(a["compactions"] for a in ag), "cut_off": sum(a["cut_off"] for a in ag),
+               "compactions": sum(a["compactions"] for a in ag), "cut_off": sum(a["cut_off"] for a in ag), "filtered": sum(a["filtered"] for a in ag), "finished": time.time(),
                "calls": sum(a["calls"] for a in ag), "functions": sc["functions"], "version": json.loads((self.dir / "run.json").read_text())["version"]}
         write_atomic(res, json.dumps(out).encode())
         return out
@@ -379,6 +391,8 @@ def run_many(specs, client, raw_dir, workers=4, on_done=None):
             return
         try:
             results[s["id"]] = Run(s, client, raw_dir, pool).execute()
+            if results[s["id"]]["unstable"]:
+                client.halt(f"{s['id']}: the two scorings differ; check the scorer")
             if on_done:
                 on_done(results[s["id"]])
         except Exception as e:

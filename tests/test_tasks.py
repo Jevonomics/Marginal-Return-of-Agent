@@ -6,7 +6,7 @@ import sys
 import pytest
 
 from tasks.generate import LEVELS, UNIT, generate, render, stats
-from tasks.score import make_tar, merge_no_comm, score
+from tasks.score import make_tar, score
 
 
 def refs(p):
@@ -91,7 +91,8 @@ def test_planted_coordination_failure_is_detected():
             bad[f.path] = f.source + (f"\n_orig = {f.name}\ndef {f.name}(data):\n    a, (x, n, s) = _orig(data)\n"
                                       "    return a, {'final': x, 'size': n, 'scalar': s}\n")
     r = score(p, make_tar(bad))
-    assert r["why"].get("handover mismatch") == 96 and r["Y"] == 32, r["why"]
+    assert r["why"].get("handover misread", 0) + r["why"].get("crash", 0) == 96 and r["Y"] == 32, r["why"]
+    assert r["why"]["handover misread"] >= 20      # some formats are misread silently
     # another agreed format is fine: the scorer does not care which one is used
     agreed = dict(bad)
     for f in p.fns.values():
@@ -102,6 +103,9 @@ def test_planted_coordination_failure_is_detected():
     c = next(f for f in p.fns.values() if f.kind == "consumer")
     r = score(p, make_tar({**good, c.path: c.source.replace("return [r,", "return [None,")}))
     assert r["functions"][c.name]["why"] == "wrong" and r["Y"] == 127
+    # its own crash is not called a misread handover
+    r = score(p, make_tar({**good, c.path: c.source.replace("return [r,", "1 / 0\n    return [r,")}))
+    assert r["functions"][c.name]["why"] == "crash"
     # a missing producer is told apart from a mismatch
     gone = next(f for f in p.fns.values() if f.kind == "producer")
     r = score(p, make_tar({k: v for k, v in good.items() if k != gone.path}))
@@ -116,6 +120,44 @@ def test_unstable_answers_are_flagged():
     # flips between the two scorings with probability 1/2, so try until it does
     files[f.path] = files[f.path].replace("import time", "import time\nBIT = time.time_ns() // 1000 % 2")
     assert any(score(p, make_tar(files))["unstable"] == [f.name] for _ in range(12))
+
+
+def test_placement_always_finishes():
+    import random
+    from tasks.generate import _place
+    for units, seeds in ((1, 300), (2, 300), (4, 100), (16, 10)):
+        for seed in range(seeds):
+            slots = _place(units, units * 2, random.Random(seed))
+            home = {g: i // 8 for i, (r, g) in enumerate(slots) if r == "p"}
+            assert all(home[g] != i // 8 for i, (r, g) in enumerate(slots) if r == "c")
+
+
+def test_loose_and_linked_are_matched():
+    """The levels differ in the link only: same types, steps and kinds of function."""
+    a, b = generate(12, 256, "loose"), generate(12, 256, "linked")
+    pair = {"first": "producer", "second": "consumer"}
+    count = lambda p: sorted((pair.get(f.kind, f.kind), f.type, f.n_steps) for f in p.fns.values())
+    assert count(a) == count(b)
+    assert not any(f.producer for f in a.fns.values())
+
+
+def test_separate_folders_keep_helper_files():
+    """Without communication each function runs in its owner's folder, with that agent's helper files."""
+    import io, tarfile
+    p = generate(13, 32, "linked")
+    owner = {m: f"a{i % 2:02d}" for i, m in enumerate(p.modules())}
+    b = io.BytesIO()
+    with tarfile.open(fileobj=b, mode="w:gz") as t:
+        def add(name, text):
+            ti = tarfile.TarInfo(name)
+            ti.size = len(text)
+            t.addfile(ti, io.BytesIO(text.encode()))
+        for a in ("a00", "a01"):      # same helper name in both folders, different content
+            add(f"{a}/src/helpers.py", f"WHO = {a!r}\n")
+        for f in p.fns.values():
+            o = owner[f.module]
+            add(f"{o}/{f.path}", f"from src.helpers import WHO\nassert WHO == {o!r}\n" + f.source)
+    assert score(p, b.getvalue(), owner)["Y"] == 32
 
 
 def test_no_comm_projects():

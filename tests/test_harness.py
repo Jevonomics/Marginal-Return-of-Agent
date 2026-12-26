@@ -11,8 +11,8 @@ from tests.util import SMALL, go, projects, spec
 
 
 def nocomm(seeds):
-    solo = [spec(n=1, seed=s) for s in range(100, 100 + seeds)]
-    return solo, [spec(n=8, seed=s, style="no communication", tag="-nc") for s in range(100, 103)]
+    solo = [spec(n=1, seed=s, style="no communication", block="NC") for s in range(100, 100 + seeds)]
+    return solo, [spec(n=8, seed=s, style="no communication", block="NC") for s in range(100, 103)]
 
 
 def ratios(res, solo, team):
@@ -46,18 +46,19 @@ def test_alarm2_idle_agents_score_zero(tmp_path):
 def test_linked_mismatch_shows_up_in_a_full_run(tmp_path):
     """Half the agents use one handover format, half another."""
     com = {**SMALL, "b_usd": {"muse": 0.012}}
-    sp = [spec(n=4, level="linked", seed=s, com=com, tag=t) for s in (1, 2) for t in ("-agree", "-clash")]
+    sp = [spec(n=4, level="linked", seed=s, com=com, tag=t) for s in (1, 2) for t in ("agree", "clash")]
     var = lambda meta: "dict" if meta["run"].endswith("clash") and meta["agent"] % 2 else "tuple"
     res, err, *_ = go(tmp_path, sp, MockAPI("muse", Worker(projects(sp), variant=var)))
     assert not err
+    lost = lambda r: r["why"].get("handover misread", 0) + r["why"].get("crash", 0)
     for s in (1, 2):
         ok, bad = (res[f"T-muse-linked-N04-s{s}-{t}"] for t in ("agree", "clash"))
-        assert ok["why"].get("handover mismatch", 0) == 0 and bad["why"]["handover mismatch"] > 0.2 * bad["M"]
+        assert lost(ok) == 0 and lost(bad) > 0.2 * bad["M"]
         assert bad["Y"] < 0.75 * ok["Y"]
 
 
 def test_every_mode_runs_and_accounts_for_everything(tmp_path):
-    sp = [spec(n=4, level="linked"), spec(n=4, style="no communication", tag="-nc"), spec(n=4, style="sessions", block="A2"),
+    sp = [spec(n=4, level="linked"), spec(n=4, style="no communication", block="NC"), spec(n=4, style="sessions", block="A2"),
           spec(n=4, style="one agent", block="A1"), spec(n=4, project=2, block="B"), spec(n=2, allowance=2, block="D")]
     sp[3]["compact_at"] = 6000
     api = MockAPI("muse", Worker(projects(sp), skill=0.9))
@@ -94,7 +95,7 @@ def test_boards_and_folders(tmp_path):
             if r == 2:
                 return {"tool_calls": [tc(1, "run_command", command="ls src"), tc(2, "read_board")]}, 50
             return {"content": "done"}, 5
-    sp = [spec(n=4), spec(n=4, style="no communication", tag="-nc")]
+    sp = [spec(n=4), spec(n=4, style="no communication", block="NC")]
     go(tmp_path, sp, MockAPI("muse", Spy()))
     shared, alone = (seen[s["id"]] for s in sp)
     res = lambda s, a: [m["content"] for m in s[3, a]["messages"][-2:]]
@@ -111,7 +112,7 @@ def test_slow_replies_do_not_change_the_result(tmp_path):
         sp = [spec(n=8, level="linked", seed=3)]
         res, err, *_ = go(tmp_path / str(i), sp, MockAPI("muse", Worker(projects(sp), skill=0.9), delay=d, seed=i))
         r = res[sp[0]["id"]]
-        out.append({k: v for k, v in r.items() if k != "real_usd"})
+        out.append({k: v for k, v in r.items() if k not in ("real_usd", "finished")})
     assert out[0] == out[1]
 
 
@@ -130,17 +131,94 @@ def test_deepseek_reasoning_is_sent_back(tmp_path):
     assert not err and bodies[1]["messages"][2]["reasoning_content"] == "hmm"
 
 
-def test_broken_tool_calls_do_not_crash(tmp_path):
-    n = [0]
+class Script:
+    """Plays fixed replies, one per round."""
+    greedy = False
+    def __init__(self, *replies):
+        self.replies = replies
+    def __call__(self, body, meta):
+        r = meta["round"] - 1
+        return ({"tool_calls": self.replies[r]} if r < len(self.replies) else {"content": "done"}), 50
+
+
+def raw(n, name, arguments):
+    return {"id": f"c{n}", "type": "function", "function": {"name": name, "arguments": arguments}}
+
+
+def test_no_agent_output_can_break_a_run(tmp_path):
+    """An agent failing is a result, never a missing run."""
+    from harness.mock import tc
+    wipe = "find src scratch -mindepth 1 -delete; mkdir -p src/m000/fn_0000.py; echo ok"
+    bad = Script(
+        [raw(1, "write_file", '{"path": "src/a'), raw(2, "nonsense", "{}"), raw(3, "read_file", '{"path": 5, "offset": "x"}'),
+         raw(4, "write_file", '{"path": "src/a/../../../x", "content": "\\u0000"}'), raw(5, "run_command", '{"command": "echo \\u0000"}'),
+         raw(6, "post_to_board", '{"message": "\\ud83d"}'), raw(7, "write_file", '{"path": "src/\\ud83d", "content": "\\ud83d"}'), raw(8, "run_command", "[]")],
+        [tc(1, "run_command", command="mkfifo scratch/p src/p; ln -s /dev/zero scratch/z"), tc(2, "read_file", path="scratch/p"), tc(3, "read_file", path="scratch/z"),
+         tc(4, "read_file", path="src"), tc(5, "write_file", path="scratch/p", content="x"), tc(6, "run_command", command="echo " + "x" * 200_000)],
+        [tc(1, "run_command", command="for i in $(seq 60); do head -c 4000000 /dev/urandom > scratch/big$i; done; ls scratch | wc -l")],
+        [tc(1, "write_file", path="src/after.py", content="x" * 100_000), tc(2, "run_command", command=wipe)])
+    com = {**SMALL, "b_usd": {"muse": 0.2}}     # enough for its 200 kB command
+    sp = [spec(com=com), spec(com=com, style="no communication", block="NC")]
+    for s in sp:
+        s["compact_at"] = 10**7      # a compaction turn would swallow one of the scripted steps
+    res, err, *_ = go(tmp_path, sp, MockAPI("muse", bad))
+    assert not err and all(r["Y"] == 0 for r in res.values())
+    ev = R.read_log(tmp_path / "raw" / sp[0]["id"] / "events.jsonl")
+    acts = [e["results"] for e in ev if e["type"] == "action"]
+    assert res[sp[0]["id"]]["ended"] == {"quit": 1} and len(acts) == 4 and "not a regular file" in acts[1][1] and "Error" in acts[1][2]
+
+
+@pytest.mark.parametrize("provider", ["muse", "deepseek"])
+def test_compaction_when_the_model_calls_a_tool_instead(tmp_path, provider):
+    from harness.agent import COMPACT, NOTES
+    from harness.mock import tc
+    asked, notes = [0], []
     class P:
         greedy = False
         def __call__(self, body, meta):
-            n[0] += 1
-            bad = [{"id": "a", "type": "function", "function": {"name": "write_file", "arguments": '{"path": "src/a'}},
-                   {"id": "b", "type": "function", "function": {"name": "nonsense", "arguments": "{}"}},
-                   {"id": "c", "type": "function", "function": {"name": "read_file", "arguments": '{"path": 5, "offset": "x"}'}},
-                   {"id": "d", "type": "function", "function": {"name": "write_file", "arguments": '{"path": "src/a/../../../x", "content": "\\u0000"}'}}]
-            return ({"tool_calls": bad}, 50) if n[0] == 1 else ({"content": ""}, 5)
-    sp = [spec()]
-    res, err, *_ = go(tmp_path, sp, MockAPI("muse", P()))
-    assert not err and res[sp[0]["id"]]["Y"] == 0
+            last = body["messages"][-1]["content"]
+            if last == COMPACT:
+                asked[0] += 1
+                return ({"content": "", "tool_calls": [tc(1, "read_file", path="INDEX.md")]} if asked[0] == 1 else {"content": "NOTES-HERE"}), 50
+            if last.startswith(NOTES):
+                notes.append(last)
+            return {"content": "", "tool_calls": [tc(1, "read_file", path="spec/m000.md")]}, 50
+    s = spec(provider=provider)
+    s["compact_at"] = 3000
+    res, err, *_ = go(tmp_path, [s], MockAPI(provider, P()), provider=provider)
+    assert not err and res[s["id"]]["compactions"] >= 1 and "NOTES-HERE" in notes[0]
+
+
+def test_service_failures_are_retried_and_not_charged_to_the_agent(tmp_path):
+    out = []
+    for i, rate in enumerate((0.0, 0.2)):
+        (tmp_path / str(i)).mkdir()
+        sp = [spec(n=2, seed=4)]
+        api = MockAPI("muse", Worker(projects(sp)), broken_rate=rate, timeout_rate=rate / 2)
+        res, err, led, spent = go(tmp_path / str(i), sp, api, alarms=False)
+        assert not err and api.billed <= spent
+        out.append({k: v for k, v in res[sp[0]["id"]].items() if k not in ("real_usd", "finished")})
+    assert out[0] == out[1] and "quit" not in out[1]["ended"] and led["muse/test/failed"]["calls"] > 0
+
+
+def test_files_written_through_the_shell_are_counted(tmp_path):
+    from harness.mock import tc
+    sp = [spec(n=2)]
+    path = next(iter(projects(sp)[sp[0]["id"]].fns.values())).path
+    cmd = f"mkdir -p $(dirname {path}); echo 'x = 1' > {path}"
+    res, err, *_ = go(tmp_path, sp, MockAPI("muse", Script([tc(1, "run_command", command=cmd)])))
+    assert not err and res[sp[0]["id"]]["written_by_several"] == 1
+
+
+def test_pilot_and_main_never_mix(tmp_path):
+    from analysis.stats import load_runs
+    from harness.grid import expand, make_spec
+    for phase in ("pilot", "main"):
+        s = make_spec("C", "muse", "loose", 1, 1, SMALL, phase)
+        (tmp_path / s["id"]).mkdir()
+        (tmp_path / s["id"] / "result.json").write_text(json.dumps({**s, "Y": 1}))
+    assert len(list(tmp_path.iterdir())) == 2
+    assert [len(load_runs(tmp_path, ph)) for ph in ("pilot", "main")] == [1, 1]
+    part = expand("NC", "pilot", ns=[1, 8], levels=["loose"], runs=3)
+    assert [s["team_N"] for s in part] == [1, 1, 1, 8, 8, 8] and len(expand("R", "main", tag="start")) == 8
+    assert make_spec("C", "muse", "loose", 1, 1, SMALL, "pilot")["id"] != make_spec("C", "muse", "loose", 1, 1, {**SMALL, "min_output": 700}, "pilot")["id"]

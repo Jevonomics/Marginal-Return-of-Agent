@@ -14,6 +14,13 @@ from harness.money import CAPS, PHASE_CAPS, USD, CapReached, Ledger, LedgerError
 from harness.providers import HTTPProvider, NotApproved, parse
 
 
+@pytest.fixture(autouse=True)
+def nothing_approved(tmp_path, monkeypatch):
+    import harness.providers as pr
+    (tmp_path / "approved.json").write_text("[]")
+    monkeypatch.setattr(pr, "APPROVALS", tmp_path / "approved.json")
+
+
 def policy(greedy=False, out=3000):
     f = lambda body, meta: ({"content": "x"}, out)
     class P:
@@ -42,7 +49,7 @@ def hammer(cl, agents=32, rounds=200, size=20_000):
 
 
 @pytest.mark.parametrize("provider", ["muse", "deepseek"])
-@pytest.mark.parametrize("case", [dict(), dict(cache_rate=0), dict(cache_rate=0, timeout_rate=0.3, reject_rate=0.1)], ids=["cached", "no-cache", "no-cache+timeouts"])
+@pytest.mark.parametrize("case", [dict(), dict(cache_rate=0), dict(cache_rate=0, timeout_rate=0.3, reject_rate=0.1, broken_rate=0.1)], ids=["cached", "no-cache", "no-cache+timeouts"])
 def test_caps_hold_with_32_agents(tmp_path, provider, case):
     cap = USD // 4
     api = MockAPI(provider, policy(greedy=True), delay=0.05, **case)
@@ -167,6 +174,7 @@ def test_parse_replies():
     assert parse("muse", muse)["usage"] == {"prompt": 10, "cached": 8, "output": 5, "reasoning": 3}
     ds = {**muse, "usage": {"prompt_tokens": 10, "completion_tokens": 5, "prompt_cache_hit_tokens": 7, "prompt_cache_miss_tokens": 3}}
     assert parse("deepseek", ds)["usage"]["cached"] == 7
+    assert parse("deepseek", {**ds, "system_fingerprint": "fp1"})["model"] != parse("deepseek", {**ds, "system_fingerprint": "fp2"})["model"]
 
 
 def test_prompt_is_the_same_for_everyone():
@@ -204,3 +212,65 @@ def test_batches_are_balanced():
         assert max(k) - min(k) <= 1 and min(k) >= 1, cell
     money = [sum(s["budget"] * s["N"] for s in b) for b in bs]
     assert max(money) < 1.25 * min(money)
+
+
+def http(monkeypatch, tmp_path, name, handler):
+    """The real provider class against a fake server; no network."""
+    import httpx
+    import harness.providers as pr
+    (tmp_path / "ok.json").write_text(json.dumps([f"{name}:test"]))
+    monkeypatch.setattr(pr, "APPROVALS", tmp_path / "ok.json")
+    monkeypatch.setenv(pr.KEY_VARS[name], "k")
+    monkeypatch.setattr(pr, "deepseek_peak", lambda: False)
+    p = HTTPProvider(name, "test")
+    p.http = httpx.Client(transport=httpx.MockTransport(handler), base_url="http://test")
+    return p
+
+
+def test_http_errors_are_classified(monkeypatch, tmp_path):
+    import httpx
+    from harness.providers import Fatal, Interrupted, MaybeBilled, NotBilled
+    ok = {"model": "deepseek-flash", "choices": [{"message": {"content": "a"}, "finish_reason": "aborted"}],
+          "usage": {"prompt_tokens": 10, "completion_tokens": 5, "prompt_cache_hit_tokens": 7}}
+    cases = [(lambda r: httpx.Response(429, headers={"retry-after": "7"}), NotBilled, 7), (lambda r: httpx.Response(503, headers={"retry-after": "60"}), MaybeBilled, 60),
+             (lambda r: httpx.Response(504), MaybeBilled, 60), (lambda r: httpx.Response(400, text="bad"), Fatal, None),
+             (lambda r: httpx.Response(200, text="{"), MaybeBilled, None), (lambda r: httpx.Response(200, json=ok), Interrupted, None)]
+    for handler, exc, wait in cases:
+        p = http(monkeypatch, tmp_path, "deepseek", handler)
+        with pytest.raises(exc) as e:
+            p.call(body(), {"session": "s"})
+        assert getattr(e.value, "wait", None) == wait
+    def slow(r):
+        raise httpx.ReadTimeout("t")
+    with pytest.raises(MaybeBilled):
+        http(monkeypatch, tmp_path, "muse", slow).call(body(), {"session": "s"})
+
+
+def test_requests_carry_only_documented_fields(monkeypatch, tmp_path):
+    import httpx
+    from harness.grid import common
+    sent = []
+    def handler(r):
+        sent.append(json.loads(r.content))
+        return httpx.Response(200, json={"model": "m", "choices": [{"message": {"content": "a"}, "finish_reason": "stop"}],
+                                         "usage": {"prompt_tokens": 10, "completion_tokens": 5, "prompt_cache_hit_tokens": 7}})
+    for name in ("muse", "deepseek"):
+        cfg = dict(provider=name, budget=USD // 100, board=True, team=1, params=common()["params"][name], max_output=100, min_output=10, compact_at=10**6)
+        http(monkeypatch, tmp_path, name, handler).call(A.next_body(A.new_agent("r", 0, cfg), cfg, "x"), {"session": "s"})
+    base = {"model", "messages", "tools", "max_tokens"}
+    assert set(sent[0]) == base | {"reasoning_effort", "prompt_cache_key"} and set(sent[1]) == base | {"thinking", "user_id"}
+
+
+def test_reading_does_not_retire_agents_early():
+    """After reading several pages an agent must still be able to spend nearly everything."""
+    cfg = dict(provider="muse", budget=USD // 100, board=True, team=1, params={}, max_output=6000, min_output=800, compact_at=10**6)
+    for pages in (1, 4, 8):
+        a = A.new_agent("r", 0, cfg)
+        left = None
+        while A.next_body(a, cfg, "m") is not None:
+            a["logged"] = len(a["messages"])
+            A.account(a, {"prompt": len(json.dumps(a["messages"])) // 4 + 400, "output": 300, "reasoning": 0}, False, {"spec": 1})
+            a["messages"] += [{"role": "assistant", "content": "x" * 1200}] + [{"role": "tool", "tool_call_id": "c", "content": "word " * 1600}] * pages
+            left = 1 - a["meter"]["spent"] / a["meter"]["budget"]
+        need = (pages * 2000 * 70_000 + 800 * 350_000) / cfg["budget"]
+        assert 0 <= left < need * 1.5 + 0.03, (pages, left, need)

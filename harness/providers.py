@@ -21,6 +21,19 @@ class NotBilled(Exception):
 
 class MaybeBilled(Exception):
     """Timeout, dropped connection or server error: the call may have been billed. Retry."""
+    def __init__(self, msg, wait=None):
+        super().__init__(msg)
+        self.wait = wait
+
+
+class Interrupted(Exception):
+    """The service broke off its own reply and reported the usage. Retry."""
+    def __init__(self, reply):
+        super().__init__(reply["finish"])
+        self.reply = reply
+
+
+BROKEN_OFF = ("insufficient_system_resource", "aborted")
 
 
 class Fatal(Exception):
@@ -74,7 +87,7 @@ class HTTPProvider:
         if self.name == "deepseek":
             while deepseek_peak():
                 time.sleep(60)
-        self.limiter.wait(len(json.dumps(body["messages"])) // 4)
+        self.limiter.wait(len(json.dumps(body["messages"])) // 3 + body["max_tokens"])   # Meta counts the requested output too
         extra = {"prompt_cache_key": meta["session"]} if self.name == "muse" else {"user_id": meta["session"]}
         try:
             r = self.http.post("/chat/completions", json={**body, **extra})
@@ -83,19 +96,30 @@ class HTTPProvider:
         except self.httpx.HTTPError as e:
             raise MaybeBilled(type(e).__name__) from None
         if r.status_code == 429:
-            try:
-                wait = float(r.headers.get("retry-after", ""))
-            except ValueError:
-                wait = None
-            raise NotBilled("HTTP 429", wait)
+            raise NotBilled("HTTP 429", retry_after(r))
         if r.status_code >= 500:
-            raise MaybeBilled(f"HTTP {r.status_code}")
+            raise MaybeBilled(f"HTTP {r.status_code}", retry_after(r) or 60)
         if r.status_code != 200:
             raise Fatal(f"HTTP {r.status_code}: {r.text[:300]}")
         try:
-            return parse(self.name, r.json())
+            reply = parse(self.name, r.json())
         except (KeyError, IndexError, TypeError, ValueError) as e:
             raise MaybeBilled(f"unreadable reply: {type(e).__name__}") from None
+        if reply["finish"] in BROKEN_OFF:
+            raise Interrupted(reply)
+        return reply
+
+
+def retry_after(r):
+    try:
+        return min(300.0, float(r.headers.get("retry-after", "")))
+    except ValueError:
+        return None
+
+
+def version(provider, d):
+    """`deepseek-flash` is an alias that can move, so the fingerprint counts as part of its version."""
+    return d["model"] + (f"|{d.get('system_fingerprint')}" if provider == "deepseek" else "")
 
 
 def parse(provider, d):
@@ -105,7 +129,7 @@ def parse(provider, d):
     else:
         cached = (u.get("prompt_tokens_details") or {}).get("cached_tokens") or 0
     c = d["choices"][0]
-    return {"message": c["message"], "finish": c.get("finish_reason"), "model": d["model"],
+    return {"message": c["message"], "finish": c.get("finish_reason"), "model": version(provider, d),
             "fingerprint": d.get("system_fingerprint"), "raw_usage": u,
             "usage": {"prompt": u["prompt_tokens"], "cached": cached, "output": u["completion_tokens"],
                       "reasoning": (u.get("completion_tokens_details") or {}).get("reasoning_tokens") or 0}}

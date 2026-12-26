@@ -20,26 +20,29 @@ def same(a, b):
     return json.dumps(a) == json.dumps(b)
 
 
-def merge_no_comm(tar_bytes, owners):
-    """Merge separate workspaces: take each module's files from its owner."""
-    out = io.BytesIO()
-    with tarfile.open(fileobj=io.BytesIO(tar_bytes)) as src, tarfile.open(fileobj=out, mode="w:gz") as dst:
-        for m in src.getmembers():
-            parts = m.name.removeprefix("./").split("/")
-            if len(parts) == 4 and parts[1] == "src" and m.isfile() and owners.get(parts[2]) == parts[0]:
-                m2 = tarfile.TarInfo("team/" + "/".join(parts[1:]))
-                m2.size, m2.mode = m.size, 0o644
-                dst.addfile(m2, src.extractfile(m))
+def slim(tar_bytes):
+    """What scoring needs: regular files except the specification, at most 1 MB each and 48 MB in all, src/ first."""
+    out, total = io.BytesIO(), 0
+    with tarfile.open(fileobj=io.BytesIO(tar_bytes)) as src, tarfile.open(fileobj=out, mode="w:gz", compresslevel=1) as dst:
+        ms = [m for m in src.getmembers() if m.isfile() and m.size <= 1_000_000]
+        for m in sorted(ms, key=lambda m: ("/src/" not in m.name, m.name)):
+            name = m.name.removeprefix("./")
+            if "/spec/" in name or name.count("/") < 1 or total + m.size > 48_000_000:
+                continue
+            total += m.size
+            m2 = tarfile.TarInfo(name)
+            m2.size, m2.mode = m.size, 0o644
+            dst.addfile(m2, src.extractfile(m))
     return out.getvalue()
 
 
-def _run(project, tar_bytes, order_seed):
-    root = "/work/team"
+def _run(project, tar_bytes, order_seed, folder):
+    root = {m: f"/work/{folder(m)}" for m in project.modules()}
     jobs = []
     for f in project.fns.values():
         pr = project.fns[f.producer] if f.producer else None
-        jobs.append({"name": f.name, "kind": f.kind, "path": f"{root}/{f.path}", "root": root, "cpu": CPU_SECONDS,
-                     "producer": [f"{root}/{pr.path}", pr.name] if pr else None, "inputs": [a for a, _ in f.tests]})
+        jobs.append({"name": f.name, "kind": f.kind, "path": f"{root[f.module]}/{f.path}", "root": root[f.module], "cpu": CPU_SECONDS,
+                     "producer": [f"{root[pr.module]}/{pr.path}", pr.name, root[pr.module]] if pr else None, "inputs": [a for a, _ in f.tests]})
     random.Random(order_seed).shuffle(jobs)
     q = {"tar": base64.b64encode(tar_bytes).decode(), "jobs": jobs, "wall": WALL_SECONDS}
     p = subprocess.run(docker_args() + ["-e", "PYTHONHASHSEED=0", ensure_image(), "python3", "/opt/score_worker.py"],
@@ -51,7 +54,7 @@ def _run(project, tar_bytes, order_seed):
 
 def files_in(tar_bytes):
     with tarfile.open(fileobj=io.BytesIO(tar_bytes)) as t:
-        return {m.name.removeprefix("./").removeprefix("team/") for m in t.getmembers() if m.isfile()}
+        return {m.name for m in t.getmembers()}
 
 
 def _grade(project, raw, present):
@@ -66,29 +69,38 @@ def _grade(project, raw, present):
             out[f.name]["read_ok"] = any(isinstance(o.get("v"), list) and len(o["v"]) == 2 and same(o["v"][1], norm(e)[1])
                                          for o, (_, e) in zip(r["out"], f.tests))
     for f in project.fns.values():  # why did it fail?
-        s = out[f.name]
+        s, pr = out[f.name], out.get(f.producer)
         if s["pass"]:
             s["why"] = "pass"
         elif not s["written"]:
             s["why"] = "not written"
-        elif f.kind != "consumer":
-            s["why"] = "wrong"
-        elif not out[f.producer]["written"]:
+        elif pr and not pr["written"]:
             s["why"] = "producer missing"
-        elif not out[f.producer]["pass"]:
+        elif pr and not pr["pass"]:
             s["why"] = "producer wrong"
-        elif not s["load"] and not s["read_ok"]:
-            s["why"] = "handover mismatch"   # both halves run, producer is right, consumer misreads the handover
+        elif s["load"] or (s["errors"] and s["right"] == 0 and not s.get("read_ok")):
+            # For a consumer this is a format it cannot handle OR its own bug. The two cannot be told
+            # apart, so compare the crash rate of consumers with that of functions without links.
+            s["why"] = "crash"
+        elif pr and not s["read_ok"]:
+            s["why"] = "handover misread"   # producer right, consumer runs, but size and extra come out wrong
         else:
             s["why"] = "wrong"
     return out
 
 
-def score(project, tar_bytes):
-    """Score twice in different orders. Returns Y, per-function detail, and whether both agree."""
-    present = files_in(tar_bytes)
-    a = _grade(project, _run(project, tar_bytes, 1), present)
-    b = _grade(project, _run(project, tar_bytes, 2), present)
+def score(project, tar_bytes, owner=None):
+    """Score twice in different orders. Returns Y, per-function detail, and whether both agree.
+
+    owner: {module: folder} for teams without communication. Each function then runs in the
+    folder of the agent it was assigned to; a consumer gets the handover of the other agent's producer.
+    """
+    folder = (lambda m: owner[m]) if owner else (lambda m: "team")
+    tar_bytes = slim(tar_bytes)
+    names = files_in(tar_bytes)
+    present = {f.path for f in project.fns.values() if f"{folder(f.module)}/{f.path}" in names}
+    a = _grade(project, _run(project, tar_bytes, 1, folder), present)
+    b = _grade(project, _run(project, tar_bytes, 2, folder), present)
     unstable = sorted(n for n in a if a[n]["pass"] != b[n]["pass"])
     why = {}
     for s in a.values():
@@ -97,12 +109,12 @@ def score(project, tar_bytes):
             "unstable": unstable, "why": why, "functions": a}
 
 
-def make_tar(files, uid=1000):
+def make_tar(files, uid=1000, folder="team"):
     """Workspace tar from {path: text}; used by tests."""
     b = io.BytesIO()
     with tarfile.open(fileobj=b, mode="w:gz") as t:
         for p, s in files.items():
-            ti = tarfile.TarInfo("team/" + p)
+            ti = tarfile.TarInfo(f"{folder}/{p}")
             data = s.encode()
             ti.size, ti.uid, ti.mode = len(data), uid, 0o644
             t.addfile(ti, io.BytesIO(data))

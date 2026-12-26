@@ -3,17 +3,22 @@
 `generate(seed, M, level)` returns a Project with two strictly separate halves:
   visible: {path: text} - the only thing that is ever sent into a container
   hidden:  reference sources, hidden inputs and expected answers - host only
+
+Loose and linked projects are matched. Both have the same data types, steps and
+answers. In a linked project three quarters of the functions ("consumers") start
+from a value handed over by another function ("producer"); in a loose project
+the same kinds of function ("second", "first") start from the data itself.
 """
 import copy
 import json
 import random
 from dataclasses import dataclass, field
 
-from .templates import LINKED_TYPES, LOOSE_TYPES, TYPES, fill
+from .templates import DATA_TYPES, TYPES, fill
 
 UNIT = 16            # M must be a multiple of this; every unit has the same mix
 MODULE_SIZE = 8
-N_HIDDEN, N_EXAMPLES = 8, 2
+N_HIDDEN, N_EXAMPLES, N_STEPS = 8, 2, 2
 CONSUMERS_PER_PRODUCER = 3
 LEVELS = ("loose", "linked")
 
@@ -22,7 +27,7 @@ LEVELS = ("loose", "linked")
 class Fn:
     name: str
     module: str
-    kind: str                     # loose | producer | consumer
+    kind: str                     # linked: producer | consumer; loose: first | second
     type: str
     text: str = ""
     source: str = ""              # reference solution (hidden)
@@ -63,87 +68,82 @@ def run_ref(source, name, *args):
     return ns[name](*copy.deepcopy(args))
 
 
-def _ref(fn_src, fn_name, prod, args):
-    """Answer of a function: loose fn(data,k); producer fn(data)[0]; consumer fn(handover,k)."""
-    if prod:
-        return run_ref(fn_src, fn_name, run_ref(prod.source, prod.name, args[0])[1], args[1])
-    out = run_ref(fn_src, fn_name, *args)
-    return out[0] if len(args) == 1 else out
+def _ref(fn, prod, args):
+    """The answer that is tested: a producer's first value; a consumer fed by its producer; otherwise the return value."""
+    if fn.kind == "consumer":
+        return run_ref(fn.source, fn.name, run_ref(prod.source, prod.name, args[0])[1], args[1])
+    out = run_ref(fn.source, fn.name, *args)
+    return out[0] if fn.kind == "producer" else out
 
 
 def _build(fn, rng, prod=None):
-    """Draw blocks and tests until every step matters and answers are not trivial."""
+    """Draw blocks and tests until leaving out any step shows and answers are not trivial."""
     t = TYPES[fn.type]
+    own_k = fn.kind in ("producer", "first")     # these take only `data`; their k is fixed in the text
+    size = "len(data.split())" if fn.type == "text" else "len(data)"
+    scalar = t["scalar"][1]
     for _ in range(400):
-        steps = [fill(b, rng) for b in rng.sample(t["steps"], 3 if fn.kind == "loose" else 2)]
+        steps = [fill(b, rng) for b in rng.sample(t["steps"], N_STEPS)]
         ftext, fcode = fill(rng.choice(t["finish"]), rng)
-        if fn.kind == "producer":
-            k = rng.randint(1, 4)
-            ctext = f" Here k is {k}."
-        else:
-            k, ctext = None, ""
-        c1 = rng.randint(2, 9)
+        k, c1 = rng.randint(1, 4), rng.randint(2, 9)
 
         def make(steps):
             body = [l for _, code in steps for l in code]
-            if fn.kind == "loose":
-                return _source(fn.name, "data, k", t["prep"], body + fcode, "return r")
             if fn.kind == "producer":
-                body = [f"k = {k}", *body, "final = list(x)" if fn.type != "text" else "final = x", *fcode]
-                return _source(fn.name, "data", t["prep"], body, f"return r, (final, len({'data.split()' if fn.type == 'text' else 'data'}), {t['scalar'][1]})")
-            return _source(fn.name, "handover, k", "x, size, scalar = handover",
-                           ["x = [list(p) for p in x]" if fn.type in ("records", "intervals") else "x = list(x)", *body, *fcode],
-                           f"return [r, {c1} * size + scalar]")
+                return _source(fn.name, "data", t["prep"], [f"k = {k}", *body, "final = list(x)", *fcode], f"return r, (final, {size}, {scalar})")
+            if fn.kind == "first":
+                return _source(fn.name, "data", t["prep"], [f"k = {k}", *body, *fcode], f"return [r, {size}, {scalar}]")
+            if fn.kind == "second":
+                return _source(fn.name, "data, k", t["prep"], [*body, *fcode], f"return [r, {c1} * {size} + {scalar}]")
+            copy_ = "x = [list(p) for p in x]" if fn.type in ("records", "intervals") else "x = list(x)"
+            return _source(fn.name, "handover, k", "x, size, scalar = handover", [copy_, *body, *fcode], f"return [r, {c1} * size + scalar]")
 
         fn.source = make(steps)
         inputs, seen = [], set()
         while len(inputs) < N_HIDDEN + N_EXAMPLES:
-            a = [t["sample"](rng)] + ([] if fn.kind == "producer" else [rng.randint(1, 4)])
+            a = [t["sample"](rng)] + ([] if own_k else [rng.randint(1, 4)])
             key = json.dumps(a)
             if key not in seen:
                 seen.add(key)
                 inputs.append(a)
-        cases = [(a, _ref(fn.source, fn.name, prod, a)) for a in inputs]
+        cases = [(a, _ref(fn, prod, a)) for a in inputs]
         hidden = cases[N_EXAMPLES:]
-        core = [json.dumps(e[0] if fn.kind == "consumer" else e) for _, e in hidden]
-        if len(set(core)) < 5 or any(e == a[0] for a, e in hidden):
+        if len({json.dumps(e if fn.kind == "producer" else e[0]) for _, e in hidden}) < 5:
             continue
-        # leaving out any one step, or swapping neighbours into the wrong order at all, must be visible
+
         def differs(alt):
-            src = make(alt)
-            return any(json.dumps(_ref(src, fn.name, prod, a)) != json.dumps(e) for a, e in hidden)
+            f2 = Fn(fn.name, fn.module, fn.kind, fn.type, source=make(alt))
+            return any(json.dumps(_ref(f2, prod, a)) != json.dumps(e) for a, e in hidden)
         try:
             if not all(differs(steps[:i] + steps[i + 1:]) for i in range(len(steps))):
                 continue
         except Exception:
             continue
         fn.examples, fn.tests, fn.n_steps = cases[:N_EXAMPLES], hidden, len(steps)
-        fn.text = _page_text(fn, t, steps, ftext + ctext, c1, prod)
+        fn.text = _page_text(fn, t, steps, ftext + (f" Here k is {k}." if own_k else ""), c1, prod)
         return fn
     raise RuntimeError(f"no valid function found for {fn.kind}/{fn.type}")
 
 
 def _page_text(fn, t, steps, ftext, c1, prod):
-    sig = {"loose": "(data, k)", "producer": "(data)", "consumer": "(handover, k)"}[fn.kind]
-    out = [f"## {fn.name}{sig}", f"File: {fn.path}", ""]
-    items = []
+    args = {"producer": "(data)", "first": "(data)", "consumer": "(handover, k)", "second": "(data, k)"}[fn.kind]
+    things = "words" if fn.type == "text" else "items"
+    out = [f"## {fn.name}{args}", f"File: {fn.path}", ""]
     if fn.kind == "consumer":
         out += [f"`handover` is the second value returned by `{prod.name}(data)`, specified in spec/{prod.module}.md (file {prod.path}). "
-                f"k is an integer, at least 1.",
-                "Start from the final list in the handover.", ""]
+                "k is an integer, at least 1.", "Start from the final list in the handover.", ""]
     else:
-        out += [t["arg"] + (" k is an integer, at least 1." if fn.kind == "loose" else ""), ""]
-    items += [s for s, _ in steps] + [ftext]
-    out += [f"{i}. {s}" for i, s in enumerate(items, 1)]
-    if fn.kind == "loose":
-        out += ["", "Return the answer."]
-    elif fn.kind == "producer":
+        out += [t["arg"] + (" k is an integer, at least 1." if fn.kind == "second" else ""), ""]
+    out += [f"{i}. {s}" for i, s in enumerate([s for s, _ in steps] + [ftext], 1)]
+    size, extra = f"the number of {things} in the original input", t["scalar"][0]
+    if fn.kind == "producer":
         out += ["", "Return a pair (answer, handover). The handover is one value of your choice that other functions receive. It must carry: "
-                f"the final list as it is after step {len(steps)}; the number of {'words' if fn.type == 'text' else 'items'} in the original input; and {t['scalar'][0]}. "
-                "Its format is not specified."]
+                f"the final list as it is after step {len(steps)}; {size}; and {extra}. Its format is not specified."]
+    elif fn.kind == "first":
+        out += ["", f"Return the list [answer, size, extra], where size is {size} and extra is {extra}."]
     else:
-        out += ["", f"Return the list [answer, {c1} * size + extra], where size is the number of {'words' if fn.type == 'text' else 'items'} in the original input and extra is {t['scalar'][0]}. "
-                "Both are carried by the handover."]
+        out += ["", f"Return the list [answer, {c1} * size + extra], where size is {size} and extra is {extra}."
+                + (" Both are carried by the handover." if fn.kind == "consumer" else "")]
     out += ["", "Examples:"]
     for a, e in fn.examples:
         if fn.kind == "consumer":
@@ -151,30 +151,42 @@ def _page_text(fn, t, steps, ftext, c1, prod):
         elif fn.kind == "producer":
             out.append(f"- the answer for data = {a[0]!r} is {e!r}")
         else:
-            out.append(f"- {fn.name}({a[0]!r}, {a[1]}) returns {e!r}")
+            out.append(f"- {fn.name}({', '.join(map(repr, a))}) returns {e!r}")
     return "\n".join(out) + "\n"
 
 
 # ------------------------------------------------------------------ layout
-def _place_linked(units, n_modules, rng):
-    """Random slots over the whole project, no consumer in its producer's module."""
-    slots = [("p", g) for g in range(units * 4)] + [("c", g) for g in range(units * 4) for _ in range(3)]
-    rng.shuffle(slots)
-    mod = lambda i: i // MODULE_SIZE
-
-    def bad(sl):
-        home = {g: mod(i) for i, (r, g) in enumerate(sl) if r == "p"}
-        return [i for i, (r, g) in enumerate(sl) if r == "c" and home[g] == mod(i)]
-    b = bad(slots)
-    while b:
-        i, j = rng.choice(b), rng.randrange(len(slots))
-        slots[i], slots[j] = slots[j], slots[i]
-        nb = bad(slots)
-        if len(nb) <= len(b):
-            b = nb
-        else:
-            slots[i], slots[j] = slots[j], slots[i]
-    return slots
+def _place(units, n_modules, rng):
+    """Slot -> (role, group). Producers go anywhere in the project at random; then consumers, also at
+    random, except that none may share a module with its producer."""
+    n, mod = units * UNIT, lambda i: i // MODULE_SIZE
+    while True:
+        where = rng.sample(range(n), units * 4)                 # slot of each group's producer
+        per = [0] * n_modules
+        for i in where:
+            per[mod(i)] += 1
+        # the consumers of a module's producers must fit outside that module
+        if all(CONSUMERS_PER_PRODUCER * c <= units * 12 - (MODULE_SIZE - c) for c in per):
+            break
+    home = [mod(i) for i in where]
+    free = sorted(set(range(n)) - set(where))
+    cons = [g for g in range(units * 4) for _ in range(CONSUMERS_PER_PRODUCER)]
+    rng.shuffle(cons)
+    slot_mod = [mod(i) for i in free]
+    bad = [j for j in range(len(free)) if home[cons[j]] == slot_mod[j]]
+    while bad:   # swap a misplaced consumer with a random one, if both then stand well or no worse
+        i, j = rng.choice(bad), rng.randrange(len(free))
+        if home[cons[j]] != slot_mod[i]:
+            cons[i], cons[j] = cons[j], cons[i]
+            bad = [x for x in bad if home[cons[x]] == slot_mod[x]]
+            if home[cons[j]] == slot_mod[j] and j not in bad:
+                bad.append(j)
+    out = [None] * n
+    for g, i in enumerate(where):
+        out[i] = ("p", g)
+    for i, g in zip(free, cons):
+        out[i] = ("c", g)
+    return out
 
 
 def generate(seed, M, level):
@@ -184,25 +196,21 @@ def generate(seed, M, level):
         raise ValueError(f"M must be a positive multiple of {UNIT}, got {M}")
     rng = random.Random(f"{level}:{M}:{seed}")
     n_mod, units = M // MODULE_SIZE, M // UNIT
-    fns = []
     mk = lambda i, kind, typ: Fn(f"fn_{i:04d}", f"m{i // MODULE_SIZE:03d}", kind, typ)
-    if level == "loose":
-        types = LOOSE_TYPES * (2 * units)
-        rng.shuffle(types)
-        fns = [_build(mk(i, "loose", t), rng) for i, t in enumerate(types)]
-    else:
-        slots = _place_linked(units, n_mod, rng)
-        gtype = LINKED_TYPES * units
-        rng.shuffle(gtype)
-        fns = [mk(i, "producer" if r == "p" else "consumer", gtype[g]) for i, (r, g) in enumerate(slots)]
-        prods = {}
-        for f, (r, g) in zip(fns, slots):
-            if r == "p":
-                prods[g] = _build(f, rng)
-        for f, (r, g) in zip(fns, slots):
-            if r == "c":
+    slots = _place(units, n_mod, rng)
+    gtype = DATA_TYPES * units
+    rng.shuffle(gtype)
+    names = {"p": "producer", "c": "consumer"} if level == "linked" else {"p": "first", "c": "second"}
+    fns = [mk(i, names[r], gtype[g]) for i, (r, g) in enumerate(slots)]
+    prods = {}
+    for f, (r, g) in zip(fns, slots):
+        if r == "p":
+            prods[g] = _build(f, rng)
+    for f, (r, g) in zip(fns, slots):
+        if r == "c":
+            if level == "linked":
                 f.producer = prods[g].name
-                _build(f, rng, prods[g])
+            _build(f, rng, prods[g])
     p = Project(seed, M, level, {f.name: f for f in fns}, {})
     p.visible = render(p)
     return p

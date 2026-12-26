@@ -1,4 +1,5 @@
 """Turn block configs into run specs, and run specs into balanced batches."""
+import hashlib
 import json
 import random
 from pathlib import Path
@@ -21,16 +22,25 @@ def make_spec(block, provider, level, n, seed, com, phase, project="N", style="t
     m, b = com["m"][level] * allowance, round(com["b_usd"][provider] * USD) * allowance
     M = m * (n if project == "N" else project)
     agents = 1 if style == "one agent" else n
-    return {"id": f"{block}-{provider}-{level}-N{n:02d}-s{seed}{tag}", "block": block, "phase": phase, "provider": provider, "level": level,
+    shared = {"params": com["params"][provider], **{k: com[k] for k in ("max_output", "min_output", "compact_at", "max_rounds")}}
+    from . import agent
+    # tuning in the pilot changes this short hash, so runs with different settings never share a name
+    h = hashlib.sha256(json.dumps([shared, b, m, agent.PROMPT, agent.TOOLS]).encode()).hexdigest()[:6]
+    name = f"{block}-{provider}-{level}-N{n:02d}-s{seed}" + (f"-{tag}" if tag else "") + (f"-pilot-{h}" if phase == "pilot" else "")
+    return {"id": name, "tag": tag, "block": block, "phase": phase, "provider": provider, "level": level,
             "N": agents, "team_N": n, "M": M, "budget": b * n // agents, "seed": seed,
-            "mode": "serial" if style == "sessions" else "parallel", "comm": style != "no communication",
-            "params": com["params"][provider], **{k: com[k] for k in ("max_output", "min_output", "compact_at", "max_rounds")}}
+            "mode": "serial" if style == "sessions" else "parallel", "comm": style != "no communication", **shared}
 
 
-def expand(block, phase, com=None):
+def expand(block, phase, com=None, ns=None, levels=None, runs=None, first=0, tag=""):
+    """All runs of a block. ns, levels, runs (per cell) and first (project number) select a part of it, for the pilot."""
     c, com = load(block), com or common()
-    return [make_spec(c["block"], c["provider"], lv, cell["N"], SEED0[phase] + i, com, phase, c["project"], c.get("style", "team"), c.get("allowance", 1))
-            for lv in c["levels"] for cell in c["cells"] for i in range(cell["runs"])]
+    cells = {x["N"]: x["runs"] for x in c["cells"]}
+    for n in ns or []:
+        if n not in cells and runs is None:
+            raise ValueError(f"block {block} has no cell N = {n}; give the number of runs")
+    return [make_spec(c["block"], c["provider"], lv, n, SEED0[phase] + first + i, com, phase, c["project"], c.get("style", "team"), c.get("allowance", 1), tag)
+            for lv in (levels or c["levels"]) for n in (ns or cells) for i in range(runs or cells[n])]
 
 
 def batches(specs, k, seed=0):

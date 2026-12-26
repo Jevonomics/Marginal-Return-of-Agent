@@ -34,23 +34,6 @@ def in_intervals(r):
     return out
 
 
-def in_grid(r):
-    w = r.randint(3, 5)
-    return [[r.randint(-9, 20) for _ in range(w)] for _ in range(r.randint(3, 6))]
-
-
-def in_commands(r):
-    return [[r.choice(["add", "sub", "mul", "neg"]), r.randint(1, 9)] for _ in range(r.randint(8, 13))]
-
-
-def in_digits(r):
-    return [r.randint(0, 9999) for _ in range(r.randint(7, 12))]
-
-
-def in_marks(r):
-    return "".join(r.choice("aabbcd.#") for _ in range(r.randint(16, 28)))
-
-
 # ---------------------------------------------------------------- helpers to build blocks
 def P(**ranges):
     """Return a sampler for integer parameters."""
@@ -184,97 +167,6 @@ TYPES = {
             B("Number the intervals from 1 in their current order. The answer is the sum of number * length, leaving out intervals whose number is divisible by k + 1.",
               "r = sum(i * (e - s) for i, (s, e) in enumerate(x, 1) if i % (k + 1))"),
         ]),
-    "grid": dict(
-        sample=in_grid, arg="data is a grid: a non-empty list of rows of equal, non-zero length, holding integers.", prep="x = [list(p) for p in data]",
-        steps=[
-            B("Turn the grid a quarter turn clockwise.", "x = [list(p) for p in zip(*x[::-1])]"),
-            B("Swap rows and columns (the first row becomes the first column).", "x = [list(p) for p in zip(*x)]"),
-            B("Shift each row to the left by its row number, counting rows from 0; values pushed out on the left come back on the right.",
-              "x = [p[i % len(p):] + p[:i % len(p)] for i, p in enumerate(x)]"),
-            B("Replace every value below {a} with {b}.", "x = [[{b} if v < {a} else v for v in p] for p in x]", a=(0, 6), b=(7, 15)),
-            B("Reverse every second row, starting with the second one.", "x = [p[::-1] if i % 2 else p for i, p in enumerate(x)]"),
-            B("Sort the rows by their sum, smallest first; rows with equal sums keep their current order.", "x = sorted(x, key=sum)"),
-            B("Add {a} to every value whose row number plus column number is even, counting both from 0.",
-              "x = [[v + {a} if (i + j) % 2 == 0 else v for j, v in enumerate(p)] for i, p in enumerate(x)]", a=(2, 9)),
-        ],
-        finish=[
-            B("Read the grid row by row into one list. The answer is the list of every (k + 1)-th value, starting with the first value.", "r = [v for p in x for v in p][::k + 1]"),
-            B("Count rows and columns from 0. The answer is the sum of the values whose row number minus column number is a multiple of k + 1.",
-              "r = sum(v for i, p in enumerate(x) for j, v in enumerate(p) if (i - j) % (k + 1) == 0)"),
-            B("The answer is the list of column sums, from left to right, where each column's k-th value from the top is counted twice (if the column has that many values).",
-              "r = [sum(c) + (c[k - 1] if len(c) >= k else 0) for c in zip(*x)]"),
-            B("For each row take its k-th largest value, counting repeated values separately, or its smallest value if the row has fewer than k values. The answer is the list of these values in row order.",
-              "r = [sorted(p, reverse=True)[min(k, len(p)) - 1] for p in x]"),
-        ]),
-    "commands": dict(
-        sample=in_commands, arg="data is a non-empty list of [command, n] items; command is 'add', 'sub', 'mul' or 'neg' and n is a positive integer.", prep="x = [list(p) for p in data]",
-        steps=[
-            B("Remove every 'neg' item that directly follows another 'neg' item in the list as it was at the start of this step.",
-              "x = [p for i, p in enumerate(x) if not (p[0] == 'neg' and i and x[i - 1][0] == 'neg')]"),
-            B("Turn every 'sub' with n greater than {a} into an 'add' with the same n.", "x = [['add', n] if c == 'sub' and n > {a} else [c, n] for c, n in x]", a=(2, 6)),
-            B("After every 'mul' item insert the item ['add', {a}].", "x = [q for p in x for q in ([p, ['add', {a}]] if p[0] == 'mul' else [p])]", a=(1, 9)),
-            B("Remove every {a}. item (item number {a}, {a} * 2 and so on, counting from 1).", "x = [p for i, p in enumerate(x, 1) if i % {a}]", a=(3, 5)),
-            B("Replace every n with the remainder of n divided by {a}, plus 1.", "x = [[c, n % {a} + 1] for c, n in x]", a=(3, 6)),
-            B("Move all 'neg' items to the end of the list, keeping the order within both groups.", "x = [p for p in x if p[0] != 'neg'] + [p for p in x if p[0] == 'neg']"),
-            B("Reverse the order of the items.", "x = x[::-1]"),
-        ],
-        finish=[
-            B("Start with the number k and run the items in order: 'add' adds n, 'sub' subtracts n, 'mul' multiplies by n, 'neg' changes the sign and then adds n. After every item replace the number by its remainder when divided by 997 (always 0 to 996). The answer is the final number.",
-              "r = k\nfor c, n in x:\n    r = {'add': r + n, 'sub': r - n, 'mul': r * n, 'neg': -r + n}[c] % 997"),
-            B("Start with the number 10 * k and run the items in order: 'add' adds n, 'sub' subtracts n, 'mul' adds 2 * n and 'neg' subtracts 3 * n. Whenever the number is below 0 after an item, set it to 0 straight away. The answer is the list [highest number reached after any item, final number]; with no items it is [10 * k, 10 * k].",
-              "v = 10 * k\nh = []\nfor c, n in x:\n    v = max(0, v + {'add': n, 'sub': -n, 'mul': 2 * n, 'neg': -3 * n}[c])\n    h.append(v)\nr = [max(h), v] if h else [v, v]"),
-            B("Keep one number per command, all starting at k. For each item in order multiply that command's number by 3, add n, and replace it by its remainder when divided by 101. The answer is the list of the four numbers in the order add, sub, mul, neg.",
-              "t = {'add': k, 'sub': k, 'mul': k, 'neg': k}\nfor c, n in x:\n    t[c] = (t[c] * 3 + n) % 101\nr = [t[c] for c in ('add', 'sub', 'mul', 'neg')]"),
-        ]),
-    "digits": dict(
-        sample=in_digits, arg="data is a non-empty list of integers from 0 to 9999.", prep="x = list(data)",
-        steps=[
-            B("Reverse the decimal digits of each number, dropping leading zeros of the result (120 becomes 21, 0 stays 0).", "x = [int(str(v)[::-1]) for v in x]"),
-            B("Add to each number the sum of its decimal digits.", "x = [v + sum(map(int, str(v))) for v in x]"),
-            B("Remove numbers that contain the digit {a}.", "x = [v for v in x if '{a}' not in str(v)]", a=(0, 9)),
-            B("Halve every even number and multiply every odd number by 3.", "x = [v // 2 if v % 2 == 0 else v * 3 for v in x]"),
-            B("Replace each number by its remainder when divided by {a}.", "x = [v % {a} for v in x]", a=(101, 899)),
-            B("Sort the numbers by their last digit, smallest first; numbers with the same last digit keep their current order.", "x = sorted(x, key=lambda v: v % 10)"),
-            B("Replace each number, except the first, by the absolute difference between it and the number before it. Use the values from the start of this step.",
-              "x = [abs(v - x[i - 1]) if i else v for i, v in enumerate(x)]"),
-        ],
-        finish=[
-            B("Write each number in base k + 1 (0 is written as 0). The answer is the sum of all the digits written." " For k = 1 this is the number of ones in binary.",
-              "r = 0\nfor v in x:\n    while v:\n        r += v % (k + 1)\n        v //= k + 1"),
-            B("Start with 0. For each number in order, multiply the running result by 10 * k + 1, add the number, and take the remainder when divided by 9973. The answer is the final result.",
-              "r = 0\nfor v in x:\n    r = (r * (10 * k + 1) + v) % 9973"),
-            B("The answer is a string: the k-th decimal digit from the right of each number, in order, using '0' where a number has fewer digits.",
-              "r = ''.join(str(v // 10 ** (k - 1) % 10) for v in x)"),
-            B("The answer is the list of the k largest numbers in their current order in the list. If equal numbers compete for the last places, prefer the earlier ones. Use the whole list if it has fewer than k numbers.",
-              "o = sorted(sorted(range(len(x)), key=lambda i: (-x[i], i))[:k])\nr = [x[i] for i in o]"),
-        ]),
-    "marks": dict(
-        sample=in_marks, arg="data is a non-empty string made of the characters a, b, c, d, '.' and '#'.", prep="x = data",
-        steps=[
-            B("Delete every '.' that stands directly before a '#'.", "x = x.replace('.#', '#')"),
-            B("Go from left to right with an empty result. Append each character, but when the character is '#', remove the last character of the result instead (if there is one).",
-              "out = []\nfor c in x:\n    if c != '#':\n        out.append(c)\n    elif out:\n        out.pop()\nx = ''.join(out)"),
-            B("Replace every run of the same character that is {a} or more long with just {am1} of that character.",
-              "out = ''\nfor c in x:\n    if not (len(out) >= {am1} and out[-{am1}:] == c * {am1}):\n        out += c\nx = out", a=(2, 3)),
-            B("Change every a to b and every b to a, at the same time.", "x = x.translate(str.maketrans('ab', 'ba'))"),
-            B("Cut the string into pieces of {a} characters (the last may be shorter) and put the pieces in reverse order, without changing the pieces.",
-              "x = ''.join([x[i:i + {a}] for i in range(0, len(x), {a})][::-1])", a=(3, 6)),
-            B("Insert a 'd' after every {a}. character (character number {a}, {a} * 2 and so on).",
-              "x = ''.join(c + 'd' if i % {a} == 0 else c for i, c in enumerate(x, 1))", a=(3, 6)),
-            B("Delete the first {a} letters c or d that occur in the string (all of them if there are fewer).",
-              "n = 0\nout = ''\nfor c in x:\n    if c in 'cd' and n < {a}:\n        n += 1\n    else:\n        out += c\nx = out", a=(1, 3)),
-        ],
-        finish=[
-            B("The answer is a string: each run of equal characters written as the character followed by the run's length, keeping only runs of length k or shorter.",
-              "import itertools\nr = ''\nfor c, g in itertools.groupby(x):\n    n = len(list(g))\n    if n <= k:\n        r += c + str(n)"),
-            B("Score a = 1, b = 2, c = 3, d = 4, and 0 for other characters. Number positions from 1. The answer is the sum of score * position over all positions that are not divisible by k + 1.",
-              "r = sum(' abcd'.find(c) * i for i, c in enumerate(x, 1) if c in 'abcd' and i % (k + 1))"),
-            B("The answer is the number of different substrings of length k + 1 that occur in the string, multiplied by 100, plus the length of the string.",
-              "r = 100 * len({x[i:i + k + 1] for i in range(len(x) - k)}) + len(x)"),
-            B("The answer is the list of the first k positions (counting from 0) at which the letter a or b stands directly before a different character. List fewer if there are fewer.",
-              "r = [i for i in range(len(x) - 1) if x[i] in 'ab' and x[i + 1] != x[i]][:k]"),
-        ]),
 }
 
-LOOSE_TYPES = ["ints", "text", "records", "intervals", "grid", "commands", "digits", "marks"]
-LINKED_TYPES = ["ints", "text", "records", "intervals"]
+DATA_TYPES = ["ints", "text", "records", "intervals"]   # the same for loose and linked projects

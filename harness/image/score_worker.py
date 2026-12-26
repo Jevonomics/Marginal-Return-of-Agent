@@ -7,7 +7,12 @@ and a CPU limit, so one broken file cannot affect another.
 import importlib.util, json, os, random, resource, signal, sys, time
 
 
-def load(path, name):
+def load(path, name, root):
+    # forget modules of another agent's folder, then look in this one
+    for n, m in list(sys.modules.items()):
+        if (getattr(m, "__file__", None) or "").startswith("/work/") or (n == "src" or n.startswith("src.")):
+            del sys.modules[n]
+    sys.path[0] = root
     spec = importlib.util.spec_from_file_location(name, path)
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
@@ -23,7 +28,7 @@ def job(j):
     except BaseException as e:
         return {"load": f"producer {type(e).__name__}", "out": []}
     try:
-        fn = load(j["path"], j["name"])
+        fn = load(j["path"], j["name"], j["root"])
     except BaseException as e:
         return {"load": type(e).__name__, "out": []}
     for args in j["inputs"]:

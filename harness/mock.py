@@ -8,7 +8,7 @@ import time
 
 from .agent import COMPACT, NOTES
 from .money import MODEL_IDS, cost
-from .providers import MaybeBilled, NotBilled
+from .providers import Fatal, Interrupted, MaybeBilled, NotBilled
 
 
 def h(*a):
@@ -16,9 +16,9 @@ def h(*a):
 
 
 class MockAPI:
-    def __init__(self, provider, policy, bill_path=None, cache_rate=1.0, timeout_rate=0.0, reject_rate=0.0, delay=0.0, model=None, seed=0):
+    def __init__(self, provider, policy, bill_path=None, cache_rate=1.0, timeout_rate=0.0, reject_rate=0.0, broken_rate=0.0, delay=0.0, model=None, seed=0):
         self.p, self.policy, self.bill_path, self.cache = provider, policy, bill_path, cache_rate
-        self.timeout_rate, self.reject_rate, self.delay = timeout_rate, reject_rate, delay
+        self.timeout_rate, self.reject_rate, self.broken_rate, self.delay = timeout_rate, reject_rate, broken_rate, delay
         self.model, self.rng, self.lock = model or MODEL_IDS[provider], random.Random(seed), threading.Lock()
         self.billed = self.calls = self.answered = self.in_flight = self.max_in_flight = 0
         self.prev = {}
@@ -27,12 +27,13 @@ class MockAPI:
         with self.lock:
             self.in_flight += 1
             self.max_in_flight = max(self.max_in_flight, self.in_flight)
-            r1, r2, d = self.rng.random(), self.rng.random(), self.rng.random()
+            r1, r2, r3, d = (self.rng.random() for _ in range(4))
         try:
             if self.delay:
                 time.sleep(self.delay * (0.5 + d))
             if r1 < self.reject_rate:
                 raise NotBilled("HTTP 429", 0.0)
+            check(self.p, body)
             text = json.dumps(body["messages"])
             prompt = len(text) // 4 + 400
             msg, out = self.policy(body, meta)
@@ -54,11 +55,41 @@ class MockAPI:
                 raise MaybeBilled("timeout")   # billed, but we never see the reply
             with self.lock:
                 self.answered += 1
+            if r3 < self.broken_rate:
+                raise Interrupted({"message": {}, "finish": "aborted", "model": self.model, "usage": {"prompt": prompt, "cached": cached, "output": out, "reasoning": 0}})
             return {"message": {"role": "assistant", **msg}, "finish": finish, "model": self.model, "fingerprint": None, "raw_usage": {},
                     "usage": {"prompt": prompt, "cached": cached, "output": out, "reasoning": 0}}
         finally:
             with self.lock:
                 self.in_flight -= 1
+
+
+def check(provider, body):
+    """Rules from the providers' documentation; breaking one is an HTTP 400."""
+    allowed = {"model", "messages", "tools", "max_tokens", "reasoning_effort"} | ({"thinking"} if provider == "deepseek" else set())
+    if set(body) - allowed:
+        raise Fatal(f"HTTP 400: unknown or unsupported {set(body) - allowed}")
+    json.dumps(body, ensure_ascii=False).encode()          # must be valid UTF-8
+    if provider == "muse" and body.get("reasoning_effort") == "none":
+        raise Fatal("HTTP 400: reasoning_effort none")
+    open_calls = []
+    for m in body["messages"]:
+        if m["role"] == "tool":
+            if m["tool_call_id"] not in open_calls:
+                raise Fatal("HTTP 400: tool result without a call")
+            open_calls.remove(m["tool_call_id"])
+            continue
+        if open_calls:
+            raise Fatal("HTTP 400: tool call without a result")
+        if m["role"] == "assistant":
+            open_calls = [t["id"] for t in m.get("tool_calls") or []]
+            for t in m.get("tool_calls") or []:
+                json.loads(t["function"]["arguments"])
+            thinking = body.get("thinking", {}).get("type") != "disabled"
+            if provider == "deepseek" and thinking and "reasoning_content" not in m:
+                raise Fatal("HTTP 400: reasoning_content must be passed back")
+            if not m.get("content") and not m.get("tool_calls"):
+                raise Fatal("HTTP 400: empty assistant message")
 
 
 def tc(n, name, **args):

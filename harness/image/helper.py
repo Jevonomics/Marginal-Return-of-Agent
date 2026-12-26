@@ -5,7 +5,7 @@ has given up root. The host never touches agent files directly, so links or odd
 names planted by an agent cannot reach host files. When stdin closes (the
 harness finished or was killed) the helper exits and the container disappears.
 """
-import base64, io, json, os, resource, shutil, signal, subprocess, sys, tarfile, time
+import base64, json, os, resource, shutil, signal, stat, subprocess, sys, tarfile, time
 
 ROOT = "/work"
 
@@ -24,6 +24,7 @@ def as_user(uid, fn):
         try:
             os.close(r)
             demote(uid)
+            signal.alarm(20)  # an operation that hangs becomes an error for the agent
             try:
                 out = {"ok": True, "v": fn()}
             except Exception as e:
@@ -48,7 +49,11 @@ def resolve(ws, path):
 
 
 def read(ws, path, offset, limit):
-    with open(resolve(ws, path), "rb") as f:
+    fd = os.open(resolve(ws, path), os.O_RDONLY | os.O_NONBLOCK)
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        os.close(fd)
+        raise ValueError("not a regular file")
+    with os.fdopen(fd, "rb") as f:
         text = f.read(4_000_000).decode("utf-8", "replace")
     return {"text": text[offset:offset + limit], "size": len(text)}
 
@@ -99,8 +104,23 @@ def limits(uid, cpu):
     return f
 
 
+def snapshot(d):
+    """State of src/, to see which files a command changed."""
+    out = {}
+    for base, _, fs in os.walk(os.path.join(d, "src")):
+        for f in fs:
+            p = os.path.join(base, f)
+            try:
+                s = os.lstat(p)
+                out[os.path.relpath(p, d)] = (s.st_mtime_ns, s.st_size, s.st_ino)
+            except OSError:
+                pass
+    return out
+
+
 def run(uid, ws, cmd, cpu, wall, limit):
     d = os.path.join(ROOT, ws)
+    before = snapshot(d)
     env = {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": f"{d}/scratch", "TMPDIR": f"{d}/scratch", "LANG": "C.UTF-8",
            "PYTHONHASHSEED": "0", "PYTHONDONTWRITEBYTECODE": "1", "PYTHONPATH": d}
     with open("/run/out", "w+b") as f:
@@ -118,10 +138,41 @@ def run(uid, ws, cmd, cpu, wall, limit):
         size = f.seek(0, 2)
         f.seek(0)
         head = f.read(limit).decode("utf-8", "replace")
-    return {"code": code, "text": head, "size": size}
+    after = snapshot(d)
+    changed = sorted(p for p in after if before.get(p) != after[p])
+    return {"code": code, "text": head, "size": size, "changed": changed}
 
 
-def handle(q):
+class Lines:
+    """Archives travel as base64 lines ended by an empty line, so they never sit in memory whole."""
+
+    def __init__(self, out):
+        self.out, self.buf, self.end = out, b"", False
+
+    def write(self, b):
+        self.buf += b
+        while len(self.buf) >= 300_000:
+            self.out.write(base64.b64encode(self.buf[:300_000]) + b"\n")
+            self.buf = self.buf[300_000:]
+        return len(b)
+
+    def close(self):
+        if self.buf:
+            self.out.write(base64.b64encode(self.buf) + b"\n")
+        self.out.write(b"\n")
+
+    def read(self, n):
+        while len(self.buf) < n and not self.end:
+            line = sys.stdin.buffer.readline().strip()
+            if line:
+                self.buf += base64.b64decode(line)
+            else:
+                self.end = True
+        r, self.buf = self.buf[:n], self.buf[n:]
+        return r
+
+
+def handle(q, out):
     op = q["op"]
     if op == "ping":
         return {"ok": True, "v": "pong"}
@@ -146,17 +197,25 @@ def handle(q):
     if op == "write":
         return as_user(q["uid"], lambda: write(q["ws"], q["path"], q["content"]))
     if op == "run":
-        return {"ok": True, "v": run(q["uid"], q["ws"], q["cmd"], q["cpu"], q["wall"], q["limit"])}
+        try:
+            return {"ok": True, "v": run(q["uid"], q["ws"], q["cmd"], q["cpu"], q["wall"], q["limit"])}
+        except (OSError, ValueError, subprocess.SubprocessError) as e:  # e.g. a command that is too long
+            kill_user(q["uid"])
+            return {"ok": False, "v": f"the command could not be started ({type(e).__name__})"}
     if op == "save":
-        b = io.BytesIO()
-        with tarfile.open(fileobj=b, mode="w:gz", compresslevel=1) as t:
+        w = Lines(out)
+        with tarfile.open(fileobj=w, mode="w|gz", compresslevel=1) as t:
             t.add(ROOT, arcname=".")
-        return {"ok": True, "v": base64.b64encode(b.getvalue()).decode()}
+        w.close()
+        return {"ok": True, "v": None}
     if op == "load":
         for e in os.scandir(ROOT):
             shutil.rmtree(e.path) if e.is_dir(follow_symlinks=False) else os.unlink(e.path)
-        with tarfile.open(fileobj=io.BytesIO(base64.b64decode(q["tar"]))) as t:
+        src = Lines(None)
+        with tarfile.open(fileobj=src, mode="r|gz") as t:
             t.extractall(ROOT, filter="fully_trusted", numeric_owner=True)
+            while not src.end:   # leave nothing of the archive on stdin
+                src.read(1 << 20)
         return {"ok": True, "v": None}
     return {"ok": False, "v": "unknown op"}
 
@@ -165,7 +224,7 @@ def main():
     out = os.fdopen(os.dup(1), "wb")
     for line in sys.stdin.buffer:
         try:
-            res = handle(json.loads(line))
+            res = handle(json.loads(line), out)
         except Exception as e:
             res = {"ok": False, "v": f"helper {type(e).__name__}: {e}"}
         out.write(json.dumps(res).encode() + b"\n")

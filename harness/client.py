@@ -4,7 +4,8 @@ import threading
 import time
 
 from .money import CapReached, cost
-from .providers import Fatal, MaybeBilled, NotBilled
+from .agent import scrub
+from .providers import Fatal, Interrupted, MaybeBilled, NotBilled
 
 
 class AlarmTripped(RuntimeError):
@@ -55,7 +56,7 @@ class Alarms:
             real, meter = sum(a for a, _ in done), sum(m for _, m in done)
             if real > self.RATIO * meter:
                 self.trip(provider, f"real cost is {real / meter:.2f} times the meter over the last {self.WINDOW} calls")
-        bad = sum(s in ("kept", "released") for s, _, _ in rows)
+        bad = sum(s in ("kept", "released", "failed") for s, _, _ in rows)
         if len(rows) >= self.FAIL_MIN and bad > self.FAIL_SHARE * len(rows):
             self.trip(provider, f"{bad} of the last {len(rows)} calls were rejected or failed")
         if model and first and model != first[0]:
@@ -100,10 +101,15 @@ class Client:
                     wait = e.wait
                 except MaybeBilled as e:
                     self.ledger.keep(cid, str(e))
+                    wait = e.wait
+                except Interrupted as e:   # the service gave up part-way; billed, but not the agent's doing
+                    u = e.reply["usage"]
+                    self.ledger.settle(cid, self.name, u["prompt"], u["cached"], u["output"], e.reply["model"], status="failed")
                 except Fatal as e:
                     self.ledger.release(cid, str(e)[:200])
                     raise InfraFailure(str(e)) from None
                 else:
+                    reply = scrub(reply)
                     save(cid, reply)
                     u = reply["usage"]
                     self.ledger.settle(cid, self.name, u["prompt"], u["cached"], u["output"], reply["model"])

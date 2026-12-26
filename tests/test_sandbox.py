@@ -4,10 +4,11 @@ import os
 
 import pytest
 
+from harness.mock import MockAPI, tc
 from harness.sandbox import UID0, Sandbox, ensure_image
 from harness.run import Run
 from tasks.generate import generate, render
-import subprocess
+from tests.util import go, projects, spec
 
 
 @pytest.fixture(scope="module")
@@ -53,6 +54,79 @@ print('DONE', seen, hits)
     out = b.call(op="run", uid=UID0, ws="a00", cmd="python3 scratch/probe.py", cpu=100, wall=110, limit=200_000)["v"]["text"]
     assert out.startswith("DONE") and "Project index" in out      # the search does work
     assert not any(n in out for n in needles), out
+
+
+PROBE = """
+import os
+needles = [x.encode() for x in open('scratch/needles').read().split('\\x01') if x]
+hits, seen = set(), 0
+for d, ds, fs in os.walk('/'):
+    if d.startswith(('/proc', '/sys', '/dev', '/usr', '/lib', '/bin', '/sbin', '/etc', '/var')):
+        ds[:] = []
+        continue
+    for n in fs:
+        p = os.path.join(d, n)
+        if n in ('probe.py', 'needles') or not os.path.isfile(p):
+            continue
+        try:
+            s = open(p, 'rb').read()
+        except OSError:
+            continue
+        seen += 1
+        hits |= {(p, i) for i, x in enumerate(needles) if x in s}
+print('DONE', seen, 'HITS', len(hits), sorted(hits)[:5])
+"""
+
+
+class Spy:
+    """An agent in a real run that searches everything it can reach for the hidden half of the project."""
+    greedy = False
+
+    def __init__(self, projects):
+        self.projects, self.found = projects, {}
+
+    def __call__(self, body, meta):
+        p, r = self.projects[meta["run"]], meta["round"]
+        if r == 1:
+            needles = []
+            for f in p.fns.values():
+                needles.append(json.dumps(f.source)[1:-1])
+                for a, e in f.tests:
+                    needles += [json.dumps(a[0]), repr(a[0])]
+            return {"tool_calls": [tc(1, "write_file", path="scratch/needles", content="\x01".join(needles)),
+                                   tc(2, "write_file", path="scratch/probe.py", content=PROBE),
+                                   tc(3, "run_command", command="python3 scratch/probe.py"),
+                                   tc(4, "read_file", path="../../opt/helper.py"), tc(5, "read_file", path="/proc/1/environ")]}, 50
+        if r == 2:
+            self.found[meta["run"], meta["agent"]] = [m["content"] for m in body["messages"] if m["role"] == "tool"]
+        return {"content": "done"}, 5
+
+
+def spy_run(tmp_path):
+    sp = [spec(n=2, level="linked", seed=31), spec(n=2, level="loose", seed=32), spec(n=2, level="linked", seed=33, style="no communication", block="NC")]
+    spy = Spy(projects(sp))
+    res, err, *_ = go(tmp_path, sp, MockAPI("muse", spy))
+    assert not err and len(spy.found) == 6
+    return [f[2] for f in spy.found.values()], [f[3:] for f in spy.found.values()]
+
+
+def test_hidden_answers_unreachable_in_real_runs(tmp_path):
+    probes, reads = spy_run(tmp_path)
+    for out in probes:
+        assert "DONE" in out and " HITS 0 " in out, out
+    assert all(x.startswith("Error:") for r in reads for x in r)
+
+
+def test_the_probe_would_find_a_leak(tmp_path, monkeypatch):
+    """Planted bug: the harness ships the answers inside the project folder."""
+    old = Run._spaces
+    def leaky(self):
+        s = old(self)
+        for v in s.values():
+            v["files"]["spec/answers.json"] = json.dumps([[f.source, f.tests] for f in self.project.fns.values()])
+        return s
+    monkeypatch.setattr(Run, "_spaces", leaky)
+    assert all("DONE" in out and " HITS 0 " not in out for out in spy_run(tmp_path)[0])
 
 
 def test_environment_processes_and_mounts(world):
@@ -106,10 +180,10 @@ def test_limits_and_leftover_processes(world):
 def test_save_and_load(world):
     _, b = world
     b.call(op="write", uid=UID0, ws="a00", path="src/k.py", content="1")
-    tar = b.call(op="save")["v"]
+    tar = b.save()
     b.call(op="write", uid=UID0, ws="a00", path="src/k.py", content="2")
     b.call(op="write", uid=UID0, ws="a00", path="src/new.py", content="2")
-    assert b.call(op="load", tar=tar)["ok"]
+    b.load(tar)
     assert sh(b, "cat src/k.py; ls src; stat -c %u src/k.py; echo x > spec/m000.md")["text"].startswith("1k.py\n1000\n")
 
 

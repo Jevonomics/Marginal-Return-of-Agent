@@ -1,0 +1,16 @@
+{
+ "block": "R",
+ "provider": "muse",
+ "levels": [
+  "loose",
+  "linked"
+ ],
+ "project": "N",
+ "cells": [
+  {
+   "N": 1,
+   "runs": 4
+  }
+ ],
+ "_note": "Alarm 3: the same four projects at the start, middle and end of the main run (--tag start, middle, end). Not in the plan's cost table: $0.24 in all."
+}

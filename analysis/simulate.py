@@ -40,16 +40,16 @@ def one(args):
     res = []
     for _ in range(sims):
         lm = np.empty((B, len(ns)))
-        est, groups = 0, {}
+        est, groups = 0, []
         for j, (n, r) in enumerate(runs.items()):
             y = draw(rng, n, r, gamma, noise, share)
             y = np.maximum(y, 1e-9)
-            groups[n] = y
+            groups.append(y)
             est += np.log(y.mean()) * w[j]
             y = y.mean() + (y - y.mean()) * np.sqrt(r / (r - 1))
             lm[:, j] = np.log(np.maximum(y[rng.integers(0, r, (B, r))].mean(1), 1e-9))
         lo, hi = np.quantile(lm @ w, [(1 - level) / 2, (1 + level) / 2])
-        k = stretch(groups, level)
+        k = stretch(groups, w, level)
         lo, hi = est + (lo - est) * k, est + (hi - est) * k
         res.append((verdict(lo, hi), est, lo, hi))
     return res

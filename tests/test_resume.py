@@ -22,7 +22,7 @@ def start(out, timeouts, seed):
 def outcome(d):
     r = json.loads((d / "result.json").read_text())
     s = json.loads((d / "state.json").read_text())
-    return {k: v for k, v in r.items() if k != "real_usd"}, s
+    return {k: v for k, v in r.items() if k not in ("real_usd", "finished")}, s
 
 
 @pytest.mark.parametrize("timeouts", [0.0, 0.1])

@@ -5,8 +5,9 @@ import re
 
 from .money import Meter, cost
 
-READ_LIMIT, RUN_LIMIT, POST_LIMIT, BOARD_LIMIT = 12_000, 4_000, 1_000, 8_000
+READ_LIMIT, RUN_LIMIT, POST_LIMIT, BOARD_LIMIT = 20_000, 4_000, 1_000, 8_000
 MAX_CALLS_PER_TURN = 8
+TOKENS_PER_BYTE, MARGIN = 0.35, 1.3   # first guess; afterwards measured from the agent's own calls
 
 PROMPT = """Session {session}
 
@@ -56,7 +57,7 @@ def new_agent(run_id, i, cfg):
     prompt = PROMPT.format(session=session, team=cfg["team"], sharing=SHARED if cfg["board"] else ALONE)
     return {"i": i, "session": session, "messages": [{"role": "system", "content": prompt}, {"role": "user", "content": "Start working."}],
             "logged": 0, "meter": Meter(cfg["provider"], cfg["budget"]).state(), "board_seen": 0, "nudged": False,
-            "done": None, "compacting": False, "last_prompt": 0, "calls": 0, "compactions": 0, "cut_off": 0,
+            "done": None, "compacting": False, "compact_tries": 0, "last_prompt": 0, "tokens_per_byte": TOKENS_PER_BYTE, "filtered": 0, "calls": 0, "compactions": 0, "cut_off": 0,
             "pending": {"start": 1}, "spend": {}, "tokens": {"new_input": 0, "known_input": 0, "output": 0, "reasoning": 0}}
 
 
@@ -73,21 +74,23 @@ def prompt_bound(a, cfg):
 def next_body(a, cfg, model):
     """The next request, or None when the agent cannot afford one."""
     if a["last_prompt"] > cfg["compact_at"] and not a["compacting"]:
-        a["compacting"] = True
+        a["compacting"], a["compact_tries"] = True, 0
         a["messages"].append({"role": "user", "content": COMPACT})
     m = Meter(**a["meter"])
     new = a["messages"][a["logged"]:]
-    if a["calls"] and a["logged"]:   # known size of the last prompt + bytes of what is new
-        upper = m.prior + len(json.dumps(new, ensure_ascii=False).encode()) + 30 * len(new)
+    # Expected prompt size: the known size of the last prompt plus an estimate for what is new. The strict
+    # one-token-per-byte bound is used for the ledger only; here it would retire agents with money left.
+    est = lambda x: int(len(json.dumps(x, ensure_ascii=False).encode()) * a["tokens_per_byte"] * MARGIN)
+    if a["calls"] and a["logged"]:
+        fresh = [x for x in new if x["role"] != "assistant"]     # its own reply is already counted in `prior`
+        upper = m.prior + est(fresh) + 10 * len(new)
     else:
-        upper = prompt_bound(a, cfg)
+        upper = est([a["messages"], tools_for(cfg)])
     out = min(cfg["max_output"], m.affordable_output(upper))
     if out < cfg["min_output"]:
         return None
     b = {"model": model, "messages": a["messages"], "tools": tools_for(cfg), "max_tokens": out, **cfg["params"]}
-    if a["compacting"]:
-        b["tool_choice"] = "none"
-    return b
+    return b      # no tool_choice: Meta accepts only "auto"
 
 
 def category(name, args):
@@ -122,6 +125,8 @@ def account(a, usage, resend_reasoning, cats):
             a["spend"][k] = a["spend"].get(k, 0) + v
     a["meter"] = m.state()
     a["last_prompt"] = usage["prompt"]
+    size = len(json.dumps([a["messages"], TOOLS], ensure_ascii=False).encode())
+    a["tokens_per_byte"] = usage["prompt"] / size
     a["calls"] += 1
     for k in ("new_input", "known_input", "output"):
         a["tokens"][k] += c[k]
@@ -135,13 +140,24 @@ def meter_cost(a, usage):
     return Meter(**a["meter"]).charge(usage["prompt"], usage["output"], 0)["cost"]
 
 
+def scrub(x):
+    """Replace characters that cannot be written as UTF-8 (half of a surrogate pair)."""
+    if isinstance(x, str):
+        return x.encode("utf-8", "replace").decode()
+    if isinstance(x, list):
+        return [scrub(v) for v in x]
+    if isinstance(x, dict):
+        return {scrub(k): scrub(v) for k, v in x.items()}
+    return x
+
+
 def parse_calls(msg):
     """Tool calls as (id, name, args or None). Broken arguments are replaced so the history stays valid."""
     out = []
     for i, tc in enumerate(msg.get("tool_calls") or []):
         f = tc["function"]
         try:
-            args = json.loads(f.get("arguments") or "{}")
+            args = scrub(json.loads(f.get("arguments") or "{}"))
             assert isinstance(args, dict)
         except (ValueError, AssertionError):
             args = None
