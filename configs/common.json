@@ -1,12 +1,12 @@
 {
- "_note": "b, m, reasoning and limits are placeholders until the pilot freezes them (Phase 3 step 2).",
+ "_note": "Chosen in the pilot (Phase 3 step 2) from N = 1 and N = 4 runs; the same for every team size. The pool file grows before the main run.",
  "b_usd": {
   "muse": 0.01,
   "deepseek": 0.01
  },
  "m": {
-  "loose": 64,
-  "linked": 64
+  "loose": 192,
+  "linked": 192
  },
  "params": {
   "muse": {
@@ -21,5 +21,6 @@
  "max_output": 6000,
  "min_output": 800,
  "compact_at": 40000,
- "max_rounds": 6000
+ "max_rounds": 6000,
+ "pool": "pilot2.jsonl#af701513963e"
 }

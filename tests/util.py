@@ -4,7 +4,7 @@ from harness.money import USD, Ledger
 from harness.run import run_many
 from tasks.generate import generate
 
-SMALL = {**common(), "m": {"loose": 32, "linked": 32}, "b_usd": {"muse": 0.004, "deepseek": 0.008}}
+SMALL = {**common(), "pool": None, "m": {"loose": 32, "linked": 32}, "b_usd": {"muse": 0.004, "deepseek": 0.008}}
 
 
 def spec(block="T", provider="muse", level="loose", n=1, seed=1, com=None, **kw):

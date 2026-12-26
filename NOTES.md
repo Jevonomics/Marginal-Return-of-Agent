@@ -80,4 +80,12 @@ Containers run in Colima (installed with Homebrew, together with the Docker comm
 
 **Lost replies.** Most runs that produced nothing had hit the reply limit: Meta returns no tool calls when a reply is cut off, so everything in it was lost. Agents are now told the limit and the longest reply they can afford. The earlier prose runs (tags `pool-` and `pool2-`) were made without this and must not be used to judge the task.
 
-**Still open:** whether a solo agent's output is independent of project size. Trial results so far are inconclusive (26 of 32 against 14.5 of 112; after a prompt change 5 of 48 against 17 of 112), and distorted by the lost replies.
+**Pass test, repeated with the reply-limit fix** (tag `pool3-`, 8 loose solo runs per size, $0.01): 65.5 passed of 128 and 74.5 of 384. Ratio 1.14, 95% interval 0.90 to 1.40; no run came out empty. The interval is wide, so a moderate effect of project size is not ruled out.
+
+**Tuning** (tag `tune-`, 4 runs per cell, N = 1 and 4). $0.005 is too little: solo linked runs gave 0 to 24. Chosen for every team size: $0.01 per agent, 192 functions per agent, minimal reasoning (other levels were not tested).
+
+**Alarm 1: quiet** (tag `alarm1`, loose, no communication). N = 8 (5 runs) gave 73.2 per agent against 77.9 for N = 1 (10 runs): ratio 0.94, 99% interval 0.76 to 1.15. Solo completion was 40.6%, just over the 40% Gate 1 limit; the solo runs of block C, which have the board, decide.
+
+**Reply times (Meta):** median 2.4 s, 99th percentile 58 s, longest 382 s. One slow reply holds up its whole team for that round, so it costs time, not money.
+
+**DeepSeek, N = 1 and 4** (tags `ds`, `ds03`). The API works; real cost 1.03 to 1.05 times the meter. At $0.01 it is too weak to measure: solo 15.8 loose and 1.8 linked functions (4 runs each). At $0.03 solo loose rises to 80.7 (3 runs: 104, 102, 36), but linked stays erratic (4, 65, 0). Its budget is not yet chosen.

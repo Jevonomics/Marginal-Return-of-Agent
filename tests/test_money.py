@@ -8,7 +8,7 @@ import pytest
 
 from harness import agent as A
 from harness.client import AlarmTripped, Client, InfraFailure
-from harness.grid import batches, expand
+from harness.grid import batches, expand, common
 from harness.mock import MockAPI, Worker
 from harness.money import CAPS, PHASE_CAPS, USD, CapReached, Ledger, LedgerError, Meter, cost, deepseek_peak
 from harness.providers import HTTPProvider, NotApproved, parse
@@ -199,7 +199,7 @@ def test_grid_matches_plan():
     assert {b: round(allowance(b), 2) for b in n} == {"C": 19.28, "B": 8.0, "A1": 5.44, "A2": 5.44, "NC": 5.54, "D": 3.2, "DC": 8.68}
     c8 = {s["seed"]: s for s in expand("C", "main") if s["team_N"] == 8}
     for s in expand("B", "main"):
-        assert s["M"] == 8 * 64 and (s["seed"] not in c8 or c8[s["seed"]]["M"] == s["M"])
+        assert s["M"] == 8 * common()["m"][s["level"]] and (s["seed"] not in c8 or c8[s["seed"]]["M"] == s["M"])
     main = {s["seed"] for b in n for s in expand(b, "main")}
     assert not main & {s["seed"] for b in n for s in expand(b, "pilot")}
 
