@@ -1,6 +1,6 @@
 # Frozen plan: does an AI team need a boss, or just a dice roll?
 
-Drafted on 2026-12-26, before any run of this experiment. **Still open:** the owner's approval and predictions. Once both are in, the git tag `preregistration` marks the final version. Anything that departs from it will be labelled exploratory or listed as a deviation.
+Final version, 2026-12-26, approved by the owner before any run of this experiment. The git tag `preregistration` marks it. Anything that departs from it will be labelled exploratory or listed as a deviation.
 
 ## Question
 
@@ -36,6 +36,8 @@ Muse Ember 1.1, minimal reasoning, $0.01 and 208 functions per agent, settings i
 
 **Before the main run,** three small runs (8 agents; two king, one dice; about $0.30, under the pilot cap) check that the new instructions work. They may lead to a change only if something is broken, such as a king who never assigns work. Any change is recorded here, and these runs are never used as data.
 
+*Result of the check (three runs, $0.26):* no fault, nothing changed. Both kings assigned every member a range in round 2, and all members worked in it. All dice agents began at their module and went on in order. They did not use the message board, so two that drew the same start wrote the same ten modules. That is left as it is: it is how this team type behaves. Claude has seen the scores of these runs; its predictions below were written before.
+
 ## Outcome and analysis
 
 Y is the number of functions that pass all 8 hidden tests. `python -m analysis.dice` produces every number. Intervals are 95%, from resampling whole runs, widened for small groups.
@@ -68,10 +70,10 @@ With the pilot's noise, a 30% gain from dice would be detected almost always and
 
 | Output with 32 agents | Owner | Claude |
 |---|---|---|
-| Dice over as they are | *to be added* | 1.25 |
-| King over dice | *to be added* | 1.05 |
+| Dice over as they are | not given | 1.25 |
+| King over dice | not given | 1.05 |
 
-Both are made after seeing the pilot of the current team, but before any dice or king run.
+Claude's were made after seeing the pilot of the current team, but before any dice or king run. If the owner adds predictions later, they will carry their own date and say what was known by then.
 
 ## Exclusions
 

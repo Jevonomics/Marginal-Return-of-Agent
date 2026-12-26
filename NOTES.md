@@ -131,3 +131,5 @@ Prompted by the owner's question whether leaders fix the cost of self-organisati
 **New team types.** The prompts differ in one line (`ORGS` in `harness/agent.py`); the current team's prompt is identical to the pilot's. In king teams the others wait, at no cost, until the king's first post (at most 10 rounds). A post over 1,000 characters is now reported as cut off, for every team type; before, it was cut silently. The new prompts have only been run with a mock model.
 
 **Number of runs.** With the pilot's noise (10%), 6 king runs against 6 dice runs would recognise truly equal teams only about half the time; 10 against 10 about 80%. Hence 10.
+
+**Fault check of the new team types** (tag `check`, 8 agents, two king runs and one dice run, $0.26): no fault. Details in `PREREGISTRATION.md`. Main run approved by the owner on 2026-12-26.
